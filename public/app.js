@@ -243,6 +243,28 @@ async function joinGame(name, team, existingId = null) {
     });
     currentRow = data.player.attempts;
     gameOver = data.player.solved || data.player.attempts >= ROWS;
+    if (data.player.solved) {
+      localStorage.setItem('hackle_solved', '1');
+      showResultScreen({
+        title: '🎉 Congratulations!',
+        score: data.player.score,
+      });
+    } else if (data.status === 'ended' || data.player.attempts >= ROWS) {
+      gameOver = true;
+      revealShown = true;
+      fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.secretWord) {
+            showResultScreen({
+              title: data.status === 'ended' ? "🔔 Time's Up!" : 'Game Over!',
+              word: d.secretWord,
+              score: d.score ?? data.player.score ?? 0,
+            });
+          }
+        })
+        .catch(() => {});
+    }
 
     fetchLeaderboard();
   } catch (err) {
