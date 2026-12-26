@@ -303,7 +303,7 @@ async function fetchLeaderboard() {
         .then((d) => {
           if (d.secretWord) {
             showResultScreen({
-              title: "⏰ Time's Up!",
+              title: "🔔 Time's Up!",
               word: d.secretWord,
               score: d.score ?? 0,
             });
