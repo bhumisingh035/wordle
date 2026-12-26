@@ -297,7 +297,9 @@ async function fetchLeaderboard() {
     const data = await res.json();
 
     // Detect if admin started a new round
-    if (currentRoundId !== null && data.roundId !== currentRoundId) {
+    if (currentRoundId === null) {
+      currentRoundId = data.roundId;
+    } else if (data.roundId !== currentRoundId) {
       localStorage.removeItem('hackle_player_id');
       localStorage.removeItem('hackle_name');
       localStorage.removeItem('hackle_team');
