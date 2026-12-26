@@ -13,6 +13,7 @@
   <style>
     .has-session #join-screen, .has-session #matrix-bg { display: none !important; }
   </style>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -67,6 +68,7 @@
           <li style="font-family:'Adobe Caslon Pro', 'Big Caslon', 'Caslon', Georgia, serif; font-weight:400; font-size:1rem;">Faster solve + fewer tries = Top rank!</li>
         </ul>
         <button type="button" id="accept-rules-btn" class="btn-primary">I Accept & Join Arena →</button>
+        <div id="turnstile-container" style="display:flex; justify-content:center; margin-top:4px;"></div>
       </div>
     </div>
   </div>

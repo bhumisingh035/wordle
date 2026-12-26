@@ -219,7 +219,12 @@ async function joinGame(name, team, existingId = null) {
     const res = await fetch('/api/join', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, team, playerId: existingId }),
+      body: JSON.stringify({
+        name,
+        team,
+        playerId: existingId,
+        turnstileToken: window.turnstile ? window.turnstile.getResponse() : undefined,
+      }),
     });
     const data = await res.json();
     if (!res.ok) {

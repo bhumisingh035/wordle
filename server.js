@@ -11,6 +11,77 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_KEY = process.env.ADMIN_KEY || 'hack2027';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017';
 const MONGO_DB = process.env.MONGO_DB || 'hackle';
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
+const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY || '';
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+// --- SECURITY: IP-based Rate Limiter & Admin Brute-Force Protection ---
+const rateBuckets = new Map(); // key -> { count, resetAt }
+const adminFailures = new Map(); // ip -> { count, lockedUntil }
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return String(xff).split(',')[0].trim();
+  return req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(key, limit, windowMs) {
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    bucket = { count: 0, resetAt: now + windowMs };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  if (rateBuckets.size > 10000) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (now > v.resetAt) rateBuckets.delete(k);
+    }
+  }
+  return bucket.count <= limit;
+}
+
+function isAdminLocked(ip) {
+  const rec = adminFailures.get(ip);
+  if (!rec) return false;
+  if (rec.lockedUntil && Date.now() < rec.lockedUntil) return true;
+  if (rec.lockedUntil && Date.now() >= rec.lockedUntil) adminFailures.delete(ip);
+  return false;
+}
+
+function recordAdminFailure(ip) {
+  const rec = adminFailures.get(ip) || { count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= 5) {
+    rec.lockedUntil = Date.now() + 15 * 60 * 1000; // 15 min lockout
+    console.warn(`[SECURITY] Admin login locked for IP ${ip} after ${rec.count} failed attempts`);
+  }
+  adminFailures.set(ip, rec);
+}
+
+function clearAdminFailures(ip) {
+  adminFailures.delete(ip);
+}
+
+async function verifyTurnstile(token, ip) {
+  if (!TURNSTILE_SECRET_KEY) return true;
+  if (!token) return false;
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        secret: TURNSTILE_SECRET_KEY,
+        response: String(token),
+        remoteip: ip,
+      }),
+    });
+    const data = await res.json();
+    return Boolean(data.success);
+  } catch {
+    return false;
+  }
+}
 
 let scoresCollection = null;
 let roundsCollection = null;
@@ -214,9 +285,13 @@ function sendJson(res, statusCode, data) {
   const body = JSON.stringify(data);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   });
   res.end(body);
 }
@@ -265,8 +340,25 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
+  const clientIp = getClientIp(req);
 
   try {
+    // --- RATE LIMITING ---
+    if (pathname === '/api/join' && !checkRateLimit(`join:${clientIp}`, 10, 60000)) {
+      console.warn(`[SECURITY] 429 rate limit on /api/join from ${clientIp}`);
+      return sendJson(res, 429, { error: 'Too many join requests. Please wait a minute.' });
+    }
+    if ((pathname === '/api/guess' || pathname === '/api/hint') && !checkRateLimit(`play:${clientIp}`, 30, 60000)) {
+      console.warn(`[SECURITY] 429 rate limit on ${pathname} from ${clientIp}`);
+      return sendJson(res, 429, { error: 'Too many requests. Slow down!' });
+    }
+    if (pathname.startsWith('/api/admin') && !checkRateLimit(`admin:${clientIp}`, 20, 60000)) {
+      console.warn(`[SECURITY] 429 rate limit on ${pathname} from ${clientIp}`);
+      return sendJson(res, 429, { error: 'Too many admin requests.' });
+    }
+    if (pathname === '/api/leaderboard' && !checkRateLimit(`lb:${clientIp}`, 60, 60000)) {
+      return sendJson(res, 429, { error: 'Too many leaderboard requests.' });
+    }
     // --- API ROUTES ---
     if (pathname === '/api/health' && req.method === 'GET') {
       const round = await getCurrentRound();
@@ -280,10 +372,17 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/join' && req.method === 'POST') {
-      const { name, playerId } = await parseBody(req);
+      const { name, playerId, turnstileToken } = await parseBody(req);
       const cleanName = String(name || '').trim().slice(0, 24);
       if (!cleanName) {
         return sendJson(res, 400, { error: 'Team name is required' });
+      }
+      if (!playerId && TURNSTILE_SECRET_KEY) {
+        const ok = await verifyTurnstile(turnstileToken, clientIp);
+        if (!ok) {
+          console.warn(`[SECURITY] Failed Turnstile verification from ${clientIp}`);
+          return sendJson(res, 403, { error: 'CAPTCHA verification failed. Please try again.' });
+        }
       }
 
       const round = await getCurrentRound();
@@ -381,8 +480,8 @@ const server = http.createServer(async (req, res) => {
         ? Math.max(0, computeScore(true, nextAttempts, now - player.startedAt) - (player.hintUsed ? 50 : 0))
         : Math.max(0, computeScore(false, nextAttempts, 0, evaluation) - (player.hintUsed ? 50 : 0));
 
-      await scoresCollection.updateOne(
-        { playerId },
+      const upd = await scoresCollection.updateOne(
+        { playerId, solved: false, attempts: player.attempts },
         {
           $push: { guesses: cleanGuess, evaluations: evaluation },
           $set: {
@@ -393,6 +492,9 @@ const server = http.createServer(async (req, res) => {
           },
         }
       );
+      if (upd.matchedCount === 0) {
+        return sendJson(res, 409, { error: 'Duplicate or concurrent guess rejected' });
+      }
 
       const revealWord = isWin || nextAttempts >= 6 ? player.assignedWord : null;
 
@@ -470,10 +572,15 @@ const server = http.createServer(async (req, res) => {
 
     // --- ADMIN ROUTES ---
     if (pathname === '/api/admin/verify' && req.method === 'POST') {
+      if (isAdminLocked(clientIp)) {
+        return sendJson(res, 429, { error: 'Too many failed attempts. Try again in 15 minutes.' });
+      }
       const adminKey = req.headers['x-admin-key'];
       if (adminKey !== ADMIN_KEY) {
+        recordAdminFailure(clientIp);
         return sendJson(res, 403, { error: 'Invalid admin key' });
       }
+      clearAdminFailures(clientIp);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -604,7 +711,8 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404);
     res.end('Not Found');
   } catch (err) {
-    sendJson(res, 500, { error: err.message || 'Internal Server Error' });
+    console.error('[ERROR]', err.message);
+    sendJson(res, 500, { error: IS_PROD ? 'Internal Server Error' : (err.message || 'Internal Server Error') });
   }
 });
 
