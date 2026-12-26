@@ -303,6 +303,7 @@ async function fetchLeaderboard() {
       localStorage.removeItem('hackle_team');
       localStorage.removeItem('hackle_round_id');
       localStorage.removeItem('hackle_solved');
+      localStorage.removeItem('hackle_result');
       location.reload();
       return;
     }
@@ -396,6 +397,7 @@ function startCatChromaKey() {
 }
 
 function showResultScreen({ title, word = null, score = 0, timeSec = null }) {
+  localStorage.setItem('hackle_result', JSON.stringify({ title, word, score, timeSec }));
   const screen = document.getElementById('result-screen');
   if (!screen) return;
   document.getElementById('res-title').textContent = title;
@@ -415,6 +417,11 @@ function showResultScreen({ title, word = null, score = 0, timeSec = null }) {
     timeBox.classList.add('hidden');
   }
   screen.classList.remove('hidden');
+}
+
+const savedResultOnLoad = localStorage.getItem('hackle_result');
+if (savedResultOnLoad && playerId) {
+  try { showResultScreen(JSON.parse(savedResultOnLoad)); } catch {}
 }
 
 function escapeHtml(str) {
