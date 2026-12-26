@@ -247,10 +247,12 @@ async function joinGame(name, team, existingId = null) {
     gameOver = data.player.solved || data.player.attempts >= ROWS;
     if (data.player.solved) {
       localStorage.setItem('hackle_solved', '1');
-      showResultScreen({
-        title: '🎉 Congratulations!',
-        score: data.player.score,
-      });
+      if (!localStorage.getItem('hackle_result')) {
+        showResultScreen({
+          title: '🎉 Congratulations!',
+          score: data.player.score,
+        });
+      }
     } else if (data.status === 'ended' || data.player.attempts >= ROWS) {
       gameOver = true;
       revealShown = true;
