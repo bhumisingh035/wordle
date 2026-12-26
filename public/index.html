@@ -81,5 +81,11 @@
   </div>
 
   <script src="/app.js"></script>
+  <script>
+    if (localStorage.getItem('hackle_player_id') && localStorage.getItem('hackle_name')) {
+      document.getElementById('join-screen')?.classList.add('hidden');
+      document.getElementById('matrix-bg')?.classList.add('hidden');
+    }
+  </script>
 </body>
 </html>
