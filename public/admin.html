@@ -202,14 +202,17 @@
         </div>
       </div>
     </section>
-    <!-- Slide 4: Among Us Style Live Lobby -->
-    <section id="lobby-slide" class="leaderboard-panel hidden" style="width:100%; max-width:1200px; max-height:78vh; min-height:520px; padding:22px;">
-      <div class="lb-header" style="margin-bottom:18px;">
+    <!-- Slide 4: 3D Animated Among Us Style Live Lobby -->
+    <section id="lobby-slide" class="leaderboard-panel hidden" style="width:100%; max-width:1200px; height:76vh; min-height:520px; padding:18px; display:flex; flex-direction:column;">
+      <div class="lb-header" style="margin-bottom:12px; flex-shrink:0;">
         <button id="back-lobby-btn" class="btn-pill" style="padding:8px 16px; font-size:0.9rem; background:var(--bg); color:var(--text); border:1px solid var(--border);">← Back</button>
         <h2 style="font-family:'Times New Roman', Times, serif; font-weight:700; font-size:1.5rem; letter-spacing:1px;">Live Lobby</h2>
         <span id="lobby-count-badge" style="color:var(--neon); font-weight:700; font-size:1rem;">0 Teams Joined</span>
       </div>
-      <div id="lobby-avatars" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:16px; overflow-y:auto; padding:8px;"></div>
+      <div id="lobby-stage-wrap" style="position:relative; flex:1; min-height:360px; border-radius:16px; overflow:hidden; border:1px solid rgba(192,132,252,0.28); background:#07090b; box-shadow:inset 0 0 60px rgba(0,0,0,0.8);">
+        <canvas id="lobby-canvas" style="width:100%; height:100%; display:block; cursor:pointer;"></canvas>
+        <div id="lobby-empty" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:1.05rem; pointer-events:none;">Waiting for teams to join...</div>
+      </div>
     </section>
     <!-- Slide 5: Manage / Delete Rounds -->
     <section id="delete-rounds-slide" class="round-card hidden" style="max-width:440px;">
@@ -399,41 +402,784 @@
 
     document.getElementById('new-round-btn').onclick = () => sendAction('new_round').then(refreshLeaderboard);
     document.getElementById('start-game-btn').onclick = () => sendAction('start_game').then(refreshLeaderboard);
-    const AVATAR_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#eab308'];
+    const AVATAR_COLORS = [
+      '#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#a855f7',
+      '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#eab308',
+      '#f43f5e', '#14b8a6', '#8b5cf6', '#38bdf8', '#fb923c',
+    ];
 
-    function crewmateSvg(color) {
-      return `<svg width="54" height="62" viewBox="0 0 64 74" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="6" y="24" width="10" height="28" rx="5" fill="${color}" stroke="#0f172a" stroke-width="3"/>
-        <path d="M16 26C16 12 24 6 35 6C46 6 54 12 54 26V58C54 62 50 65 46 65H41V55H29V65H24C20 65 16 62 16 58V26Z" fill="${color}" stroke="#0f172a" stroke-width="3"/>
-        <rect x="28" y="16" width="24" height="14" rx="7" fill="#bae6fd" stroke="#0f172a" stroke-width="3"/>
-        <ellipse cx="43" cy="20" rx="5" ry="2.5" fill="#ffffff" opacity="0.8"/>
-      </svg>`;
+    function shadeHex(hex, percent) {
+      const n = parseInt(hex.slice(1), 16);
+      const r = Math.min(255, Math.max(0, (n >> 16) + percent));
+      const g = Math.min(255, Math.max(0, ((n >> 8) & 0x00ff) + percent));
+      const b = Math.min(255, Math.max(0, (n & 0x0000ff) + percent));
+      return `rgb(${r},${g},${b})`;
     }
+
+    // 3D-perspective animated Among Us Live Lobby Engine
+    const lobbyCanvas = document.getElementById('lobby-canvas');
+    const lobbyCtx = lobbyCanvas.getContext('2d');
+    const lobbyEmpty = document.getElementById('lobby-empty');
+    const lobbyPlayers = new Map(); // id -> crewmate state
+    const lobbyRipples = [];
+    const lobbyStars = Array.from({ length: 55 }, () => ({
+      x: Math.random(),
+      y: Math.random() * 0.45,
+      r: 0.7 + Math.random() * 1.5,
+      p: Math.random() * Math.PI * 2,
+    }));
+    let lobbyRaf = null;
+    let lw = 0, lh = 0;
+
+    function resizeLobbyCanvas() {
+      const wrap = document.getElementById('lobby-stage-wrap');
+      if (!wrap) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      lw = Math.max(300, wrap.clientWidth);
+      lh = Math.max(300, wrap.clientHeight);
+      lobbyCanvas.width = Math.floor(lw * dpr);
+      lobbyCanvas.height = Math.floor(lh * dpr);
+      lobbyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', () => {
+      if (!lobbySlide.classList.contains('hidden')) resizeLobbyCanvas();
+    });
+
+    function createCrewmateState(id, name, idx) {
+      const color = AVATAR_COLORS[idx % AVATAR_COLORS.length];
+      const x = 0.14 + Math.random() * 0.72;
+      const y = 0.18 + Math.random() * 0.68; // depth inside floor [0 = far back, 1 = front]
+      return {
+        id,
+        name,
+        color,
+        dark: shadeHex(color, -68),
+        light: shadeHex(color, 55),
+        x,
+        y,
+        tx: 0.14 + Math.random() * 0.72,
+        ty: 0.18 + Math.random() * 0.68,
+        z: 180 + Math.random() * 80, // drop-in height on join!
+        vz: 0,
+        squash: 1,
+        facing: Math.random() < 0.5 ? 1 : -1,
+        walkPhase: Math.random() * Math.PI * 2,
+        idleTimer: 0,
+        jumpCooldown: 1.5 + Math.random() * 3.5,
+        speed: 0.08 + Math.random() * 0.07,
+        hatType: idx % 5 === 0 ? 'crown' : idx % 5 === 1 ? 'antenna' : idx % 5 === 2 ? 'santa' : 'none',
+      };
+    }
+
+    function getDropshipBounds() {
+      // Computes the playable interior rectangle inside the octagonal hull
+      const padX = Math.max(24, lw * 0.045);
+      const topY = Math.max(18, lh * 0.04);
+      const botY = lh - Math.max(18, lh * 0.04);
+      const leftX = padX;
+      const rightX = lw - padX;
+      const w = rightX - leftX;
+      const h = botY - topY;
+      const wallTopY = topY + h * 0.06;
+      const slantDrop = h * 0.12;
+      const wallBotY = topY + h * 0.36;
+      const upperDeckBotY = topY + h * 0.6;
+      const lowerBotY = botY - h * 0.03;
+      const cutX = w * 0.28;
+      return { leftX, rightX, topY, botY, w, h, wallTopY, slantDrop, wallBotY, upperDeckBotY, lowerBotY, cutX };
+    }
+
+    function projectFloor(nx, ny) {
+      const b = getDropshipBounds();
+      // nx in [0,1] across room width, ny in [0,1] from upper deck wall to bottom edge
+      const floorTopY = b.wallBotY + b.slantDrop * 0.35;
+      const y = floorTopY + (b.lowerBotY - floorTopY) * ny;
+      const inset = b.w * 0.045 * (1 - ny);
+      const x = (b.leftX + inset) + (b.w - inset * 2) * nx;
+      const scale = 0.72 + ny * 0.34;
+      return { x, y, scale };
+    }
+
+    function drawCrate3D(cx, cy, cw, ch, depth, hasLaptop = false) {
+      const ctx = lobbyCtx;
+      // Soft ground shadow
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 3, cy + 5, cw * 0.62, depth * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const x0 = cx - cw / 2;
+      const y0 = cy - ch;
+      const topH = depth * 0.55;
+
+      // Top face (angled lighter green)
+      ctx.fillStyle = '#3c715e';
+      ctx.strokeStyle = '#0e1614';
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + cw * 0.22, y0 - topH);
+      ctx.lineTo(x0 + cw * 1.0, y0 - topH + 2);
+      ctx.lineTo(x0 + cw * 0.78, y0 + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle bevel inset on top
+      ctx.strokeStyle = 'rgba(134,239,172,0.22)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + cw * 0.24, y0 - topH + 4);
+      ctx.lineTo(x0 + cw * 0.9, y0 - topH + 6);
+      ctx.stroke();
+
+      // Left face (darker teal-green)
+      ctx.fillStyle = '#24463b';
+      ctx.strokeStyle = '#0e1614';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + cw * 0.78, y0 + 2);
+      ctx.lineTo(x0 + cw * 0.78, cy + 2);
+      ctx.lineTo(x0, cy - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Right face (medium green)
+      ctx.fillStyle = '#2f5a4b';
+      ctx.beginPath();
+      ctx.moveTo(x0 + cw * 0.78, y0 + 2);
+      ctx.lineTo(x0 + cw, y0 - topH + 2);
+      ctx.lineTo(x0 + cw, cy - topH + 2);
+      ctx.lineTo(x0 + cw * 0.78, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Metallic clasp / handle on front
+      ctx.fillStyle = '#1b352c';
+      ctx.fillRect(x0 + cw * 0.32, y0 + ch * 0.34, cw * 0.16, 4);
+      ctx.fillStyle = '#9ca3af';
+      ctx.fillRect(x0 + cw * 0.34, y0 + ch * 0.62, cw * 0.12, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x0 + cw * 0.34, y0 + ch * 0.2, 6, 2);
+
+      // Iconic glowing white-outlined laptop on the small upper-left crate
+      if (hasLaptop) {
+        const lx = cx - 4;
+        const ly = y0 - topH * 0.45;
+        // White selection glow
+        ctx.save();
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.fillStyle = '#cbd5e1';
+        // Keyboard base
+        ctx.beginPath();
+        ctx.moveTo(lx - 18, ly + 4);
+        ctx.lineTo(lx - 2, ly - 4);
+        ctx.lineTo(lx + 20, ly + 4);
+        ctx.lineTo(lx + 4, ly + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Screen frame
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.roundRect(lx - 20, ly - 24, 24, 26, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Glowing green terminal screen
+        ctx.fillStyle = '#86efac';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(lx - 16, ly - 20, 16, 18, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function drawSeat(x, y, s, flip = 1) {
+      const ctx = lobbyCtx;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s * flip, s);
+      // Blue seat cushion
+      ctx.fillStyle = '#2b6f8a';
+      ctx.strokeStyle = '#0f171a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -26, 24, 28, 7);
+      ctx.fill();
+      ctx.stroke();
+      // Seat bottom lip
+      ctx.fillStyle = '#1e5266';
+      ctx.beginPath();
+      ctx.roundRect(-13, -4, 26, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle highlight
+      ctx.fillStyle = 'rgba(186,230,253,0.22)';
+      ctx.beginPath();
+      ctx.roundRect(-8, -22, 10, 14, 4);
+      ctx.fill();
+      // Tan seatbelt harness straps (X-ish straps)
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-7, -23);
+      ctx.lineTo(-2, -3);
+      ctx.moveTo(7, -23);
+      ctx.lineTo(2, -3);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawDeck() {
+      const ctx = lobbyCtx;
+      const b = getDropshipBounds();
+      const midL = b.leftX + b.cutX;
+      const midR = b.rightX - b.cutX;
+
+      // Dark outer dropship hull bevel
+      ctx.save();
+      ctx.fillStyle = '#24292b';
+      ctx.beginPath();
+      ctx.moveTo(b.leftX - 24, b.wallTopY + b.slantDrop + 18);
+      ctx.lineTo(midL - 10, b.topY - 12);
+      ctx.lineTo(midR + 10, b.topY - 12);
+      ctx.lineTo(b.rightX + 24, b.wallTopY + b.slantDrop + 18);
+      ctx.lineTo(b.rightX + 24, b.botY + 6);
+      ctx.lineTo(midR + 80, b.botY + 24);
+      ctx.lineTo(midL - 80, b.botY + 24);
+      ctx.lineTo(b.leftX - 24, b.botY + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#090b0c';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // Inner room clip
+      ctx.beginPath();
+      ctx.moveTo(b.leftX, b.wallTopY + b.slantDrop);
+      ctx.lineTo(midL, b.wallTopY);
+      ctx.lineTo(midR, b.wallTopY);
+      ctx.lineTo(b.rightX, b.wallTopY + b.slantDrop);
+      ctx.lineTo(b.rightX, b.lowerBotY - 18);
+      ctx.lineTo(b.rightX - 36, b.lowerBotY);
+      ctx.lineTo(b.leftX + 36, b.lowerBotY);
+      ctx.lineTo(b.leftX, b.lowerBotY - 18);
+      ctx.closePath();
+      ctx.clip();
+
+      // === BACK WALLS (3 angled slate-gray metal sections) ===
+      const wallGrad = ctx.createLinearGradient(0, b.wallTopY, 0, b.wallBotY + b.slantDrop);
+      wallGrad.addColorStop(0, '#5a5f63');
+      wallGrad.addColorStop(1, '#7a7e82');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(b.leftX, b.wallTopY, b.w, b.wallBotY + b.slantDrop - b.wallTopY + 12);
+
+      // Slanted wall seam dividers
+      ctx.strokeStyle = '#1f2326';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(midL, b.wallTopY);
+      ctx.lineTo(midL, b.wallBotY + 20);
+      ctx.moveTo(midR, b.wallTopY);
+      ctx.lineTo(midR, b.wallBotY + 20);
+      ctx.stroke();
+
+      // Vertical panel lines on left & right walls
+      ctx.strokeStyle = 'rgba(20,24,26,0.35)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i <= 4; i++) {
+        const lx = b.leftX + (midL - b.leftX) * (i / 5);
+        const rx = midR + (b.rightX - midR) * (i / 5);
+        ctx.beginPath();
+        ctx.moveTo(lx, b.wallTopY);
+        ctx.lineTo(lx, b.wallBotY + b.slantDrop);
+        ctx.moveTo(rx, b.wallTopY);
+        ctx.lineTo(rx, b.wallBotY + b.slantDrop);
+        ctx.stroke();
+      }
+      // Horizontal trim band across wall
+      ctx.strokeStyle = 'rgba(15,18,20,0.4)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(b.leftX, b.wallTopY + b.slantDrop + (b.wallBotY - b.wallTopY) * 0.42);
+      ctx.lineTo(midL, b.wallTopY + (b.wallBotY - b.wallTopY) * 0.42);
+      ctx.lineTo(midR, b.wallTopY + (b.wallBotY - b.wallTopY) * 0.42);
+      ctx.lineTo(b.rightX, b.wallTopY + b.slantDrop + (b.wallBotY - b.wallTopY) * 0.42);
+      ctx.stroke();
+
+      // Center octagonal heavy metal BLAST DOOR
+      const doorW = Math.min(130, (midR - midL) * 0.42);
+      const doorH = Math.min(92, (b.wallBotY - b.wallTopY) * 0.62);
+      const doorX = lw * 0.5 - doorW / 2;
+      const doorY = b.wallBotY - doorH + 4;
+      const ch = 12;
+      ctx.fillStyle = '#40454a';
+      ctx.strokeStyle = '#0e1112';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(doorX + ch, doorY);
+      ctx.lineTo(doorX + doorW - ch, doorY);
+      ctx.lineTo(doorX + doorW, doorY + ch);
+      ctx.lineTo(doorX + doorW, doorY + doorH);
+      ctx.lineTo(doorX, doorY + doorH);
+      ctx.lineTo(doorX, doorY + ch);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Door inner double panels
+      ctx.fillStyle = '#62686d';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(doorX + 10, doorY + 10, doorW - 20, doorH - 12);
+      ctx.beginPath();
+      ctx.moveTo(lw * 0.5, doorY + 10);
+      ctx.lineTo(lw * 0.5, doorY + doorH - 2);
+      ctx.stroke();
+      // Door handle slot
+      ctx.fillStyle = '#2d3236';
+      ctx.beginPath();
+      ctx.roundRect(lw * 0.5 - 9, doorY + doorH * 0.34, 18, doorH * 0.34, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // === UPPER GRATED METAL DECK ===
+      const deckGrad = ctx.createLinearGradient(0, b.wallBotY, 0, b.upperDeckBotY);
+      deckGrad.addColorStop(0, '#6a6f73');
+      deckGrad.addColorStop(1, '#505559');
+      ctx.fillStyle = deckGrad;
+      ctx.fillRect(b.leftX, b.wallBotY, b.w, b.upperDeckBotY - b.wallBotY + 10);
+
+      // Ribbed grate stripes on left & right of walkway
+      ctx.strokeStyle = 'rgba(20,24,26,0.32)';
+      ctx.lineWidth = 2;
+      const walkL = lw * 0.5 - doorW * 0.56;
+      const walkR = lw * 0.5 + doorW * 0.56;
+      for (let gy = b.wallBotY + 8; gy < b.upperDeckBotY; gy += 16) {
+        ctx.beginPath();
+        ctx.moveTo(b.leftX, gy);
+        ctx.lineTo(walkL, gy);
+        ctx.moveTo(walkR, gy);
+        ctx.lineTo(b.rightX, gy);
+        ctx.stroke();
+      }
+      for (let gx = b.leftX + 10; gx < b.rightX; gx += 12) {
+        if (gx > walkL - 4 && gx < walkR + 4) continue;
+        ctx.beginPath();
+        ctx.moveTo(gx, b.wallBotY + 4);
+        ctx.lineTo(gx, b.upperDeckBotY - 2);
+        ctx.stroke();
+      }
+
+      // Smooth central walkway ramp from door to lower floor
+      ctx.fillStyle = '#6f7479';
+      ctx.strokeStyle = '#33383b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.rect(walkL, b.wallBotY + 2, walkR - walkL, b.upperDeckBotY - b.wallBotY);
+      ctx.fill();
+      ctx.stroke();
+
+      // Step divider bar between upper grated deck & lower tiled floor
+      ctx.fillStyle = '#404447';
+      ctx.fillRect(b.leftX, b.upperDeckBotY - 3, b.w, 8);
+      ctx.strokeStyle = '#181b1d';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.leftX, b.upperDeckBotY - 3, b.w, 8);
+
+      // === LOWER TILED FLOOR WITH YELLOW-OLIVE SAFETY SEAMS ===
+      ctx.fillStyle = '#53585c';
+      ctx.fillRect(b.leftX, b.upperDeckBotY + 5, b.w, b.lowerBotY - b.upperDeckBotY);
+
+      // Subtle tile grid with muted yellow-olive seams
+      ctx.strokeStyle = 'rgba(138, 122, 68, 0.72)';
+      ctx.lineWidth = 5;
+      const cols = 6;
+      const rows = 3;
+      for (let i = 1; i < cols; i++) {
+        const tx = b.leftX + (b.w * i) / cols;
+        ctx.beginPath();
+        ctx.moveTo(tx, b.upperDeckBotY + 5);
+        ctx.lineTo(tx, b.lowerBotY);
+        ctx.stroke();
+      }
+      for (let j = 1; j < rows; j++) {
+        const ty = b.upperDeckBotY + 5 + ((b.lowerBotY - (b.upperDeckBotY + 5)) * j) / rows;
+        ctx.beginPath();
+        ctx.moveTo(b.leftX, ty);
+        ctx.lineTo(b.rightX, ty);
+        ctx.stroke();
+      }
+      // Subtle floor vignette shadow
+      const vig = ctx.createRadialGradient(lw * 0.5, b.upperDeckBotY + 40, 20, lw * 0.5, b.upperDeckBotY + 40, b.w * 0.65);
+      vig.addColorStop(0, 'rgba(255,255,255,0.06)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.34)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(b.leftX, b.upperDeckBotY + 5, b.w, b.lowerBotY - b.upperDeckBotY);
+
+      // === BLUE PASSENGER SEATS (5 on left slanted wall, 5 on right slanted wall) ===
+      const seatScale = Math.max(0.68, Math.min(1.05, lw / 960));
+      for (let i = 0; i < 5; i++) {
+        const f = (i + 0.55) / 5.1;
+        const lx = b.leftX + (midL - b.leftX) * f;
+        const ly = b.wallBotY + b.slantDrop * (1 - f) + 6;
+        drawSeat(lx, ly, seatScale, 1);
+
+        const rx = b.rightX - (b.rightX - midR) * f;
+        const ry = b.wallBotY + b.slantDrop * (1 - f) + 6;
+        drawSeat(rx, ry, seatScale, -1);
+      }
+
+      // Click/land ripples on floor
+      for (let i = lobbyRipples.length - 1; i >= 0; i--) {
+        const r = lobbyRipples[i];
+        r.life -= 0.03;
+        if (r.life <= 0) {
+          lobbyRipples.splice(i, 1);
+          continue;
+        }
+        const rad = (1 - r.life) * 40 * r.scale + 8;
+        ctx.save();
+        ctx.strokeStyle = `rgba(134, 239, 172, ${r.life * 0.65})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(r.x, r.y, rad, rad * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      // Crisp inner dark hull border stroke
+      ctx.save();
+      ctx.strokeStyle = '#0e1113';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(b.leftX, b.wallTopY + b.slantDrop);
+      ctx.lineTo(midL, b.wallTopY);
+      ctx.lineTo(midR, b.wallTopY);
+      ctx.lineTo(b.rightX, b.wallTopY + b.slantDrop);
+      ctx.lineTo(b.rightX, b.lowerBotY - 18);
+      ctx.lineTo(b.rightX - 36, b.lowerBotY);
+      ctx.lineTo(b.leftX + 36, b.lowerBotY);
+      ctx.lineTo(b.leftX, b.lowerBotY - 18);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawCrewmate(c) {
+      const proj = projectFloor(c.x, c.y);
+      const s = proj.scale;
+      const sx = proj.x;
+      const sy = proj.y;
+
+      // Ground contact shadow (shrinks & fades as crewmate jumps higher!)
+      const airFactor = Math.max(0.28, 1 - c.z / 180);
+      lobbyCtx.save();
+      lobbyCtx.fillStyle = `rgba(0, 0, 0, ${0.42 * airFactor})`;
+      lobbyCtx.beginPath();
+      lobbyCtx.ellipse(sx, sy + 2 * s, 21 * s * airFactor, 7.5 * s * airFactor, 0, 0, Math.PI * 2);
+      lobbyCtx.fill();
+      lobbyCtx.restore();
+
+      const drawY = sy - c.z * s;
+      const scaleY = c.squash;
+      const scaleX = 2 - c.squash;
+      const isMoving = c.idleTimer <= 0 && c.z <= 1;
+      const legSwing = isMoving ? Math.sin(c.walkPhase) * 5.5 : 0;
+      const bob = isMoving ? Math.abs(Math.sin(c.walkPhase)) * 3.5 : Math.sin(performance.now() / 420 + c.walkPhase) * 1.4;
+      const tilt = isMoving ? Math.sin(c.walkPhase) * 0.06 * c.facing : 0;
+
+      lobbyCtx.save();
+      lobbyCtx.translate(sx, drawY - bob * s);
+      lobbyCtx.rotate(tilt);
+      lobbyCtx.scale(s * scaleX * c.facing, s * scaleY);
+
+      // Backpack (3D shaded)
+      lobbyCtx.fillStyle = c.dark;
+      lobbyCtx.strokeStyle = '#090614';
+      lobbyCtx.lineWidth = 2.6;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(-25, -42, 13, 27, 6);
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+      // Backpack top highlight
+      lobbyCtx.fillStyle = c.color;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(-23, -40, 8, 14, 4);
+      lobbyCtx.fill();
+
+      // Back leg
+      lobbyCtx.fillStyle = c.dark;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(-14 + legSwing * 0.5, -14 - Math.max(0, -legSwing * 0.4), 12, 17, 5);
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+
+      // Front leg
+      lobbyCtx.fillStyle = c.color;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(2 - legSwing * 0.5, -14 - Math.max(0, legSwing * 0.4), 12, 17, 5);
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+
+      // Body capsule with 3D radial shading
+      const bodyGrad = lobbyCtx.createRadialGradient(-4, -46, 5, 0, -32, 34);
+      bodyGrad.addColorStop(0, c.light);
+      bodyGrad.addColorStop(0.55, c.color);
+      bodyGrad.addColorStop(1, c.dark);
+      lobbyCtx.fillStyle = bodyGrad;
+      lobbyCtx.beginPath();
+      lobbyCtx.moveTo(-16, -34);
+      lobbyCtx.bezierCurveTo(-16, -62, 18, -62, 18, -34);
+      lobbyCtx.lineTo(18, -12);
+      lobbyCtx.quadraticCurveTo(18, -6, 11, -6);
+      lobbyCtx.lineTo(2, -6);
+      lobbyCtx.lineTo(2, -13);
+      lobbyCtx.lineTo(-4, -13);
+      lobbyCtx.lineTo(-4, -6);
+      lobbyCtx.lineTo(-11, -6);
+      lobbyCtx.quadraticCurveTo(-16, -6, -16, -12);
+      lobbyCtx.closePath();
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+
+      // Glossy 3D Visor
+      const visorGrad = lobbyCtx.createLinearGradient(0, -48, 22, -32);
+      visorGrad.addColorStop(0, '#e0f2fe');
+      visorGrad.addColorStop(0.45, '#7dd3fc');
+      visorGrad.addColorStop(1, '#0284c7');
+      lobbyCtx.fillStyle = visorGrad;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(-2, -47, 25, 14, 7);
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+      // Visor specular shine
+      lobbyCtx.fillStyle = 'rgba(255,255,255,0.88)';
+      lobbyCtx.beginPath();
+      lobbyCtx.ellipse(11, -43, 6, 2.5, -0.15, 0, Math.PI * 2);
+      lobbyCtx.fill();
+
+      // Fun mini hats!
+      if (c.hatType === 'crown') {
+        lobbyCtx.fillStyle = '#facc15';
+        lobbyCtx.strokeStyle = '#713f12';
+        lobbyCtx.lineWidth = 2;
+        lobbyCtx.beginPath();
+        lobbyCtx.moveTo(-10, -54);
+        lobbyCtx.lineTo(-12, -67);
+        lobbyCtx.lineTo(-4, -61);
+        lobbyCtx.lineTo(1, -69);
+        lobbyCtx.lineTo(6, -61);
+        lobbyCtx.lineTo(13, -67);
+        lobbyCtx.lineTo(11, -54);
+        lobbyCtx.closePath();
+        lobbyCtx.fill();
+        lobbyCtx.stroke();
+      } else if (c.hatType === 'antenna') {
+        lobbyCtx.strokeStyle = c.dark;
+        lobbyCtx.lineWidth = 2.5;
+        lobbyCtx.beginPath();
+        lobbyCtx.moveTo(1, -54);
+        lobbyCtx.quadraticCurveTo(4, -67, 10, -70);
+        lobbyCtx.stroke();
+        lobbyCtx.fillStyle = '#38bdf8';
+        lobbyCtx.beginPath();
+        lobbyCtx.arc(10, -70, 4, 0, Math.PI * 2);
+        lobbyCtx.fill();
+      } else if (c.hatType === 'santa') {
+        lobbyCtx.fillStyle = '#dc2626';
+        lobbyCtx.beginPath();
+        lobbyCtx.moveTo(-11, -54);
+        lobbyCtx.quadraticCurveTo(-5, -72, 12, -69);
+        lobbyCtx.quadraticCurveTo(15, -66, 11, -54);
+        lobbyCtx.closePath();
+        lobbyCtx.fill();
+        lobbyCtx.fillStyle = '#ffffff';
+        lobbyCtx.beginPath();
+        lobbyCtx.roundRect(-13, -57, 25, 6, 3);
+        lobbyCtx.fill();
+        lobbyCtx.beginPath();
+        lobbyCtx.arc(13, -68, 3.8, 0, Math.PI * 2);
+        lobbyCtx.fill();
+      }
+
+      lobbyCtx.restore();
+
+      // Floating team nameplate pill (always upright, never mirrored!)
+      const labelY = drawY - (c.hatType === 'none' ? 68 : 79) * s - bob * s;
+      lobbyCtx.save();
+      lobbyCtx.font = `700 ${Math.max(11, Math.round(13 * s))}px 'Segoe UI', system-ui, sans-serif`;
+      const text = c.name || 'Team';
+      const tw = lobbyCtx.measureText(text).width;
+      const pw = tw + 14 * s;
+      const ph = 20 * s;
+      lobbyCtx.fillStyle = 'rgba(9, 6, 20, 0.78)';
+      lobbyCtx.strokeStyle = c.color;
+      lobbyCtx.lineWidth = 1.4;
+      lobbyCtx.beginPath();
+      lobbyCtx.roundRect(sx - pw / 2, labelY - ph / 2, pw, ph, ph / 2);
+      lobbyCtx.fill();
+      lobbyCtx.stroke();
+      lobbyCtx.fillStyle = '#ffffff';
+      lobbyCtx.textAlign = 'center';
+      lobbyCtx.textBaseline = 'middle';
+      lobbyCtx.fillText(text, sx, labelY + 0.5);
+      lobbyCtx.restore();
+    }
+
+    let lastLobbyTime = performance.now();
+    function tickLobby(now) {
+      if (lobbySlide.classList.contains('hidden')) {
+        lobbyRaf = null;
+        return;
+      }
+      const dt = Math.min(0.05, (now - lastLobbyTime) / 1000);
+      lastLobbyTime = now;
+
+      lobbyCtx.clearRect(0, 0, lw, lh);
+      drawDeck();
+
+      const arr = Array.from(lobbyPlayers.values());
+      lobbyEmpty.style.display = arr.length ? 'none' : 'flex';
+
+      for (const c of arr) {
+        // Horizontal & depth roaming
+        if (c.idleTimer > 0) {
+          c.idleTimer -= dt;
+        } else {
+          const dx = c.tx - c.x;
+          const dy = c.ty - c.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 0.025) {
+            c.idleTimer = 0.6 + Math.random() * 1.6;
+            c.tx = 0.1 + Math.random() * 0.8;
+            c.ty = 0.14 + Math.random() * 0.76;
+          } else {
+            const step = c.speed * dt;
+            c.x += (dx / dist) * Math.min(dist, step);
+            c.y += (dy / dist) * Math.min(dist, step * 0.75);
+            if (Math.abs(dx) > 0.005) c.facing = dx >= 0 ? 1 : -1;
+            c.walkPhase += dt * 13;
+          }
+        }
+
+        // Bouncy jumping physics (3D z-axis!)
+        c.jumpCooldown -= dt;
+        if (c.z <= 0 && c.jumpCooldown <= 0) {
+          c.vz = 155 + Math.random() * 95; // playful hop!
+          c.squash = 1.18; // stretch up on takeoff
+          c.jumpCooldown = 1.4 + Math.random() * 3.8;
+        }
+        if (c.z > 0 || c.vz > 0) {
+          c.z += c.vz * dt;
+          c.vz -= 520 * dt; // gravity
+          if (c.z <= 0) {
+            c.z = 0;
+            if (c.vz < -90) {
+              c.squash = 0.78; // cute squash on landing
+              const p = projectFloor(c.x, c.y);
+              lobbyRipples.push({ x: p.x, y: p.y + 2 * p.scale, scale: p.scale, life: 0.9 });
+            }
+            c.vz = 0;
+          }
+        }
+        c.squash += (1 - c.squash) * Math.min(1, dt * 12);
+      }
+
+      // Depth-sort crewmates AND the 3 green cargo crates together so characters walk behind/in front of them!
+      const crateDefs = [
+        { nx: 0.30, ny: 0.30, cw: Math.min(62, lw * 0.068), ch: Math.min(46, lh * 0.095), depth: 18, laptop: true },
+        { nx: 0.76, ny: 0.62, cw: Math.min(92, lw * 0.10), ch: Math.min(66, lh * 0.135), depth: 24, laptop: false },
+        { nx: 0.23, ny: 0.76, cw: Math.min(92, lw * 0.10), ch: Math.min(66, lh * 0.135), depth: 24, laptop: false },
+      ];
+      const renderables = [
+        ...arr.map((c) => ({ sortY: c.y, type: 'crew', c })),
+        ...crateDefs.map((cr) => ({ sortY: cr.ny, type: 'crate', cr })),
+      ];
+      renderables.sort((a, b) => a.sortY - b.sortY);
+      for (const item of renderables) {
+        if (item.type === 'crate') {
+          const p = projectFloor(item.cr.nx, item.cr.ny);
+          drawCrate3D(p.x, p.y, item.cr.cw, item.cr.ch, item.cr.depth, item.cr.laptop);
+        } else {
+          drawCrewmate(item.c);
+        }
+      }
+
+      lobbyRaf = requestAnimationFrame(tickLobby);
+    }
+
+    function ensureLobbyLoop() {
+      resizeLobbyCanvas();
+      if (!lobbyRaf) {
+        lastLobbyTime = performance.now();
+        lobbyRaf = requestAnimationFrame(tickLobby);
+      }
+    }
+
+    // Click anywhere in lobby to call nearby crewmates & make them jump!
+    lobbyCanvas.addEventListener('click', (e) => {
+      const rect = lobbyCanvas.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      lobbyRipples.push({ x: cx, y: cy, scale: 1.1, life: 1 });
+      const nx = Math.max(0.1, Math.min(0.9, cx / Math.max(1, lw)));
+      const ny = Math.max(0.15, Math.min(0.9, (cy - lh * 0.34) / Math.max(1, lh * 0.6)));
+      for (const c of lobbyPlayers.values()) {
+        if (Math.hypot(c.x - nx, c.y - ny) < 0.38) {
+          c.tx = Math.max(0.1, Math.min(0.9, nx + (Math.random() - 0.5) * 0.14));
+          c.ty = Math.max(0.14, Math.min(0.9, ny + (Math.random() - 0.5) * 0.12));
+          c.idleTimer = 0;
+          if (c.z <= 0) {
+            c.vz = 195 + Math.random() * 60;
+            c.squash = 1.2;
+          }
+        }
+      }
+    });
 
     async function refreshLobby() {
       if (lobbySlide.classList.contains('hidden')) return;
+      ensureLobbyLoop();
       try {
         const res = await fetch('/api/leaderboard?mode=round');
         const data = await res.json();
         document.getElementById('lobby-count-badge').textContent = `${data.totalPlayers} Teams Joined`;
-        const grid = document.getElementById('lobby-avatars');
-        if (!data.leaderboard.length) {
-          grid.innerHTML = '<p style="color:var(--muted); grid-column:1/-1; text-align:center; padding:40px;">Waiting for teams to join...</p>';
-          return;
+        const activeIds = new Set();
+        data.leaderboard.forEach((p, idx) => {
+          const key = p.id || p.name;
+          activeIds.add(key);
+          if (!lobbyPlayers.has(key)) {
+            lobbyPlayers.set(key, createCrewmateState(key, p.name, idx));
+          } else {
+            lobbyPlayers.get(key).name = p.name;
+          }
+        });
+        for (const key of Array.from(lobbyPlayers.keys())) {
+          if (!activeIds.has(key)) lobbyPlayers.delete(key);
         }
-        grid.innerHTML = data.leaderboard.map((p, idx) => {
-          const color = AVATAR_COLORS[idx % AVATAR_COLORS.length];
-          return `<div style="display:flex; flex-direction:column; align-items:center; gap:6px; background:rgba(15,23,42,0.6); border:1px solid var(--border); border-radius:14px; padding:12px 8px;">
-            ${crewmateSvg(color)}
-            <span style="color:#fff; font-weight:700; font-size:0.88rem; text-align:center; word-break:break-word;">${p.name}</span>
-          </div>`;
-        }).join('');
       } catch {}
     }
 
     document.getElementById('view-lobby-btn').onclick = () => {
       controlsSlide.classList.add('hidden');
       lobbySlide.classList.remove('hidden');
+      ensureLobbyLoop();
       refreshLobby();
     };
 

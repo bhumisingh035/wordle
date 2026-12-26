@@ -6,7 +6,7 @@ const KB_ROWS = [
   ['ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACK'],
 ];
 
-let playerId = localStorage.getItem('hackle_player_id') || null;
+let playerId = null;
 let currentRoundId = null;
 let currentRow = 0;
 let currentCol = 0;
@@ -217,6 +217,7 @@ async function joinGame(name, team, existingId = null) {
     localStorage.setItem('hackle_player_id', playerId);
     localStorage.setItem('hackle_name', data.player.name);
     localStorage.setItem('hackle_team', data.player.team);
+    localStorage.setItem('hackle_round_id', String(data.roundId));
 
     joinScreen.classList.add('hidden');
     const matrixEl = document.getElementById('matrix-bg');
@@ -261,6 +262,9 @@ async function fetchLeaderboard() {
     // Detect if admin started a new round
     if (currentRoundId !== null && data.roundId !== currentRoundId) {
       localStorage.removeItem('hackle_player_id');
+      localStorage.removeItem('hackle_name');
+      localStorage.removeItem('hackle_team');
+      localStorage.removeItem('hackle_round_id');
       location.reload();
       return;
     }
@@ -344,15 +348,36 @@ function escapeHtml(str) {
 buildBoard();
 buildKeyboard();
 
-// Auto-rejoin if already in session
-const savedName = localStorage.getItem('hackle_name');
-const savedTeam = localStorage.getItem('hackle_team');
-if (playerId && savedName) {
-  joinScreen.classList.add('hidden');
-  const matrixEl = document.getElementById('matrix-bg');
-  if (matrixEl) matrixEl.classList.add('hidden');
-  joinGame(savedName, savedTeam || '', playerId);
-}
+// Auto-rejoin ONLY if the same round is currently active; otherwise ask for team name again
+(async () => {
+  const savedPlayerId = localStorage.getItem('hackle_player_id');
+  const savedName = localStorage.getItem('hackle_name');
+  const savedTeam = localStorage.getItem('hackle_team');
+  const savedRoundId = localStorage.getItem('hackle_round_id');
+
+  if (!savedPlayerId || !savedName) return;
+
+  try {
+    const res = await fetch('/api/leaderboard');
+    const data = await res.json();
+    const sameRound = savedRoundId !== null && String(data.roundId) === String(savedRoundId);
+    if ((data.status === 'active' || data.status === 'waiting') && sameRound) {
+      playerId = savedPlayerId;
+      joinScreen.classList.add('hidden');
+      const matrixEl = document.getElementById('matrix-bg');
+      if (matrixEl) matrixEl.classList.add('hidden');
+      await joinGame(savedName, savedTeam || '', savedPlayerId);
+      return;
+    }
+  } catch {
+    // If check fails, fall through and ask for team name
+  }
+
+  localStorage.removeItem('hackle_player_id');
+  localStorage.removeItem('hackle_name');
+  localStorage.removeItem('hackle_team');
+  localStorage.removeItem('hackle_round_id');
+})();
 
 const hintBtn = document.getElementById('hint-btn');
 const hintPopover = document.getElementById('hint-popover');
@@ -419,8 +444,12 @@ if (hintBtn && hintPopover) {
   }));
 
   function resize() {
-    w = canvas.width = window.innerWidth;
-    h = canvas.height = window.innerHeight;
+    const nw = window.innerWidth;
+    const nh = window.innerHeight;
+    if (nw !== w || nh !== h) {
+      w = canvas.width = nw;
+      h = canvas.height = nh;
+    }
   }
   resize();
   window.addEventListener('resize', resize);
@@ -434,7 +463,23 @@ if (hintBtn && hintPopover) {
   let brokeThisCycle = false;
 
   function pickTargetX(direction) {
-    // Random spot favoring the destination side so the roll has nice travel distance
+    // On desktop/laptop with side margins, pick strictly inside the open left or right margin
+    if (keyboardEl && !keyboardEl.classList.contains('hidden')) {
+      const rect = keyboardEl.getBoundingClientRect();
+      const leftSpace = rect.left;
+      const rightSpace = w - rect.right;
+      if (rect.width > 0 && leftSpace >= 120 && rightSpace >= 120) {
+        if (direction === 1) {
+          const minX = 56;
+          const maxX = Math.max(minX + 10, leftSpace - 54);
+          return (minX + Math.random() * (maxX - minX)) / Math.max(1, w);
+        }
+        const minX = rect.right + 54;
+        const maxX = Math.max(minX + 10, w - 56);
+        return (minX + Math.random() * (maxX - minX)) / Math.max(1, w);
+      }
+    }
+    // Phone / narrow screens: roll across the free strip below the keyboard
     if (direction === 1) {
       return 0.45 + Math.random() * 0.4; // 0.45 .. 0.85
     }
@@ -447,28 +492,51 @@ if (hintBtn && hintPopover) {
     targetXFrac = pickTargetX(dir);
   }
 
-  // Returns how many pixels are free between the bottom of the keyboard and the bottom of the screen
+  // Returns layout mode:
+  // - sideMode (laptop/desktop): snowman sits in the open left/right margin beside the keyboard
+  // - bottomMode (phone/narrow): snowman & snow stay clipped below the keyboard bottom
   function getSafeBottomInfo() {
     let kbBottom = 0;
+    let kbLeft = 0;
+    let kbRight = w;
     let kbVisible = false;
     if (keyboardEl && !keyboardEl.classList.contains('hidden')) {
       const rect = keyboardEl.getBoundingClientRect();
-      if (rect.height > 0 && rect.bottom > 0 && rect.bottom <= h + 20) {
+      if (rect.height > 0 && rect.width > 0) {
         kbBottom = rect.bottom;
+        kbLeft = rect.left;
+        kbRight = rect.right;
         kbVisible = true;
       }
     }
+
+    const leftSpace = kbVisible ? kbLeft : w * 0.3;
+    const rightSpace = kbVisible ? w - kbRight : w * 0.3;
+    const sideMode = kbVisible && leftSpace >= 120 && rightSpace >= 120;
+
+    if (sideMode) {
+      const sideSpace = Math.min(leftSpace, rightSpace);
+      const scale = Math.min(1.05, Math.max(0.75, sideSpace / 155));
+      return {
+        sideMode: true,
+        kbBottom: 0, // no bottom clipping needed on laptop; canvas is z-index: 1 behind .arena (z-index: 2)
+        kbLeft,
+        kbRight,
+        freeSpace: h,
+        maxSnowDepth: 34,
+        scale,
+        hideSnowman: false,
+      };
+    }
+
     const freeSpace = kbVisible ? Math.max(0, h - kbBottom) : h * 0.35;
-    // Maximum allowed snow depth so the snowbank never touches the keyboard keys
     const maxSnowDepth = kbVisible ? Math.max(4, Math.min(34, freeSpace * 0.24)) : 34;
-    // Scale snowman to fit comfortably inside the free strip below the keyboard
     const isPhone = w <= 640;
     const baseMaxScale = isPhone ? 0.72 : 1.0;
-    // Full snowman + hat height at scale 1 is ~112px above ground
     const heightScale = kbVisible ? Math.max(0, (freeSpace - maxSnowDepth - 8) / 114) : 1.0;
     const scale = Math.min(baseMaxScale, heightScale);
     const hideSnowman = kbVisible && freeSpace < 54;
-    return { kbBottom, freeSpace, maxSnowDepth, scale, hideSnowman };
+    return { sideMode: false, kbBottom, kbLeft, kbRight, freeSpace, maxSnowDepth, scale, hideSnowman };
   }
 
   // Dynamic snow height at x for current time (sometimes shallow, sometimes deep, capped below keyboard)
@@ -629,7 +697,17 @@ if (hintBtn && hintPopover) {
 
     const s = safe.scale;
     const margin = Math.max(36, 80 * s);
-    const sx = Math.max(margin, Math.min(w - margin, w * targetXFrac));
+    let sx = Math.max(margin, Math.min(w - margin, w * targetXFrac));
+    // Keep snowman strictly in the open left or right margin on laptop/desktop
+    if (safe.sideMode) {
+      if (dir === 1) {
+        const maxLeft = Math.max(52, safe.kbLeft - 48 * s);
+        sx = Math.max(48, Math.min(maxLeft, sx));
+      } else {
+        const minRight = Math.min(w - 52, safe.kbRight + 48 * s);
+        sx = Math.max(minRight, Math.min(w - 48, sx));
+      }
+    }
     const groundAtS = getSnowY(sx, nowSec, safe.maxSnowDepth);
 
     const baseR = 22 * s;
