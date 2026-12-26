@@ -400,18 +400,22 @@ if (hintBtn && hintPopover) {
   });
 }
 
-// Gentle falling snow + auto-building & melting snowman
+// Falling snow + dynamic snow pile + randomized rolling snowman + falling Santa hat
+// Stays safely below the keyboard on mobile & desktop screens
 (() => {
   const canvas = document.getElementById('snow-bg');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
+  const keyboardEl = document.getElementById('keyboard');
   let w = 0, h = 0;
-  const flakes = Array.from({ length: 45 }, () => ({
+
+  const flakes = Array.from({ length: 65 }, () => ({
     x: Math.random(),
     y: Math.random(),
-    r: 1.2 + Math.random() * 2.2,
-    s: 0.0008 + Math.random() * 0.0015,
-    d: (Math.random() - 0.5) * 0.0005,
+    r: 1.2 + Math.random() * 2.4,
+    s: 0.0009 + Math.random() * 0.0018,
+    d: (Math.random() - 0.5) * 0.0006,
+    wobble: Math.random() * Math.PI * 2,
   }));
 
   function resize() {
@@ -421,88 +425,196 @@ if (hintBtn && hintPopover) {
   resize();
   window.addEventListener('resize', resize);
 
-  const cycleMs = 14000;
+  const cycleMs = 17000;
   let start = Date.now();
+  let lastRawCycle = 0;
+  let dir = Math.random() < 0.5 ? 1 : -1; // 1 = left -> right, -1 = right -> left
+  let targetXFrac = pickTargetX(dir);
   const burst = [];
+  let brokeThisCycle = false;
 
-  document.addEventListener('click', (e) => {
-    const sx = Math.max(60, w * 0.08);
-    const sy = h - 22;
-    const clientYInCanvas = e.clientY - (window.innerHeight - h);
-    if (Math.hypot(e.clientX - sx, clientYInCanvas - (sy - 36)) < 48) {
-      for (let i = 0; i < 32; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 1.5 + Math.random() * 3.5;
-        burst.push({
-          x: sx,
-          y: sy - 36,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 1.5,
-          r: 2 + Math.random() * 3,
-          life: 1,
-        });
-      }
-      start = Date.now();
+  function pickTargetX(direction) {
+    // Random spot favoring the destination side so the roll has nice travel distance
+    if (direction === 1) {
+      return 0.45 + Math.random() * 0.4; // 0.45 .. 0.85
     }
-  });
+    return 0.15 + Math.random() * 0.4; // 0.15 .. 0.55
+  }
 
-  function drawSnowman(t) {
-    // t in [0, 1]: 0..0.35 build, 0.35..0.75 stay, 0.75..0.95 fade/melt, 0.95..1 hidden
-    if (t > 0.95) return;
-    const alpha = t < 0.75 ? 0.85 : Math.max(0, 0.85 * (1 - (t - 0.75) / 0.2));
-    const sx = Math.max(60, w * 0.08);
-    const sy = h - 22;
+  function startNewCycle() {
+    brokeThisCycle = false;
+    dir = Math.random() < 0.5 ? 1 : -1;
+    targetXFrac = pickTargetX(dir);
+  }
+
+  // Returns how many pixels are free between the bottom of the keyboard and the bottom of the screen
+  function getSafeBottomInfo() {
+    let kbBottom = 0;
+    let kbVisible = false;
+    if (keyboardEl && !keyboardEl.classList.contains('hidden')) {
+      const rect = keyboardEl.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > 0 && rect.bottom <= h + 20) {
+        kbBottom = rect.bottom;
+        kbVisible = true;
+      }
+    }
+    const freeSpace = kbVisible ? Math.max(0, h - kbBottom) : h * 0.35;
+    // Maximum allowed snow depth so the snowbank never touches the keyboard keys
+    const maxSnowDepth = kbVisible ? Math.max(4, Math.min(34, freeSpace * 0.24)) : 34;
+    // Scale snowman to fit comfortably inside the free strip below the keyboard
+    const isPhone = w <= 640;
+    const baseMaxScale = isPhone ? 0.72 : 1.0;
+    // Full snowman + hat height at scale 1 is ~112px above ground
+    const heightScale = kbVisible ? Math.max(0, (freeSpace - maxSnowDepth - 8) / 114) : 1.0;
+    const scale = Math.min(baseMaxScale, heightScale);
+    const hideSnowman = kbVisible && freeSpace < 54;
+    return { kbBottom, freeSpace, maxSnowDepth, scale, hideSnowman };
+  }
+
+  // Dynamic snow height at x for current time (sometimes shallow, sometimes deep, capped below keyboard)
+  function getSnowY(x, nowSec, maxSnowDepth, carveX = null, carveRadius = 0) {
+    const rawBase = 20 + Math.sin(nowSec * 0.23) * 7 + Math.sin(nowSec * 0.11 + 1.4) * 5;
+    const drift =
+      Math.sin(x * 0.007 + nowSec * 0.12) * 8 +
+      Math.cos(x * 0.017 - nowSec * 0.08) * 4.5 +
+      Math.sin(x * 0.031 + nowSec * 0.05) * 2.5;
+    const rawDepth = Math.max(6, rawBase + drift);
+    const depthRatio = Math.min(1, maxSnowDepth / 34);
+    let depth = Math.max(4, Math.min(maxSnowDepth, rawDepth * depthRatio));
+
+    // Subtle carved track behind the rolling snowball (works for both directions)
+    if (carveX !== null) {
+      const behind = dir === 1 ? x <= carveX : x >= carveX;
+      if (behind) {
+        const dist = Math.abs(carveX - x);
+        const trailFade = Math.max(0, 1 - dist / Math.max(100, w * 0.45));
+        depth = Math.max(3, depth - carveRadius * 0.28 * trailFade);
+      }
+    }
+    return h - depth;
+  }
+
+  function easeOutCubic(p) {
+    return 1 - Math.pow(1 - p, 3);
+  }
+
+  function easeOutBounce(p) {
+    const n1 = 7.5625;
+    const d1 = 2.75;
+    if (p < 1 / d1) return n1 * p * p;
+    if (p < 2 / d1) return n1 * (p -= 1.5 / d1) * p + 0.75;
+    if (p < 2.5 / d1) return n1 * (p -= 2.25 / d1) * p + 0.9375;
+    return n1 * (p -= 2.625 / d1) * p + 0.984375;
+  }
+
+  function drawRollingBall(cx, cy, r, angle, alpha = 1) {
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#f8fafc';
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
 
-    // Base snowball
-    if (t > 0.05) {
-      const p = Math.min(1, (t - 0.05) / 0.1);
+    const grad = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.1, 0, 0, r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.75, '#f1f5f9');
+    grad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle snow dots so rolling direction is clearly visible
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
       ctx.beginPath();
-      ctx.arc(sx, sy - 18 * p, 18 * p, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, Math.max(1, r * 0.1), 0, Math.PI * 2);
       ctx.fill();
-    }
-    // Middle snowball
-    if (t > 0.15) {
-      const p = Math.min(1, (t - 0.15) / 0.1);
-      ctx.beginPath();
-      ctx.arc(sx, sy - 46 * p, 13 * p, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Head + face
-    if (t > 0.25) {
-      const p = Math.min(1, (t - 0.25) / 0.1);
-      const hy = sy - 66 * p;
-      ctx.beginPath();
-      ctx.arc(sx, hy, 9.5 * p, 0, Math.PI * 2);
-      ctx.fill();
-      if (p > 0.85) {
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(sx - 3, hy - 2, 1.3, 0, Math.PI * 2);
-        ctx.arc(sx + 3, hy - 2, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-        // Carrot nose
-        ctx.fillStyle = '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(sx, hy);
-        ctx.lineTo(sx + 7, hy + 1.5);
-        ctx.lineTo(sx, hy + 3);
-        ctx.fill();
-      }
     }
     ctx.restore();
   }
 
-  function drawSnowGround() {
+  function drawSantaHat(x, y, scale, tilt, flipDir = 1, alpha = 1) {
     ctx.save();
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(tilt);
+    ctx.scale(scale * flipDir, scale);
+
+    // Red curved cone
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-13, 0);
+    ctx.quadraticCurveTo(-8, -22, 10, -25);
+    ctx.quadraticCurveTo(18, -26, 20, -14);
+    ctx.quadraticCurveTo(12, -14, 13, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Darker red fold shadow
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.moveTo(4, -2);
+    ctx.quadraticCurveTo(8, -14, 18, -14);
+    ctx.lineTo(13, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // White fluffy brim
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(-15, -4, 30, 8, 4);
+    ctx.fill();
+
+    // White pom-pom at the tip
+    ctx.beginPath();
+    ctx.arc(20, -13, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function spawnSnowBurst(x, y, count, speedScale = 1, includeRed = false) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (1.1 + Math.random() * 2.8) * speedScale;
+      burst.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 1.5,
+        r: 1.6 + Math.random() * 2.8,
+        life: 1,
+        color: includeRed && i % 6 === 0 ? '#dc2626' : '#f8fafc',
+      });
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const safe = getSafeBottomInfo();
+    if (safe.hideSnowman || safe.scale < 0.25) return;
+    const nowSec = Date.now() / 1000;
+    const sx = w * targetXFrac;
+    const sy = getSnowY(sx, nowSec, safe.maxSnowDepth);
+    const hitY = sy - 40 * safe.scale;
+    const hitR = 54 * safe.scale;
+    const clientYInCanvas = e.clientY - (window.innerHeight - h);
+    if (Math.hypot(e.clientX - sx, clientYInCanvas - hitY) < Math.max(26, hitR)) {
+      spawnSnowBurst(sx, hitY, 34, Math.max(0.7, safe.scale * 1.15), true);
+      start = Date.now();
+      startNewCycle();
+    }
+  });
+
+  function drawSnowGround(nowSec, maxSnowDepth, carveX, carveRadius) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, h - maxSnowDepth - 8, 0, h);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+    grad.addColorStop(1, 'rgba(203, 213, 225, 0.92)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(0, h);
-    for (let x = 0; x <= w; x += 24) {
-      const y = h - 10 - Math.sin(x * 0.012) * 4 - Math.cos(x * 0.025) * 2.5;
-      ctx.lineTo(x, y);
+    for (let x = 0; x <= w; x += 16) {
+      ctx.lineTo(x, getSnowY(x, nowSec, maxSnowDepth, carveX, carveRadius));
     }
     ctx.lineTo(w, h);
     ctx.closePath();
@@ -510,13 +622,227 @@ if (hintBtn && hintPopover) {
     ctx.restore();
   }
 
+  function drawScene(t, nowSec, safe) {
+    if (safe.hideSnowman || safe.scale < 0.22) {
+      return { carveX: null, carveRadius: 0 };
+    }
+
+    const s = safe.scale;
+    const margin = Math.max(36, 80 * s);
+    const sx = Math.max(margin, Math.min(w - margin, w * targetXFrac));
+    const groundAtS = getSnowY(sx, nowSec, safe.maxSnowDepth);
+
+    const baseR = 22 * s;
+    const midR = 16 * s;
+    const headR = 11.5 * s;
+
+    const baseY = groundAtS - baseR + 4 * s;
+    const midY = baseY - baseR - midR + 6 * s;
+    const headY = midY - midR - headR + 5 * s;
+
+    const entryX = dir === 1 ? -24 * s : w + 24 * s;
+    let carveX = null;
+    let carveRadius = 0;
+
+    if (t < 0.18) {
+      const p = t / 0.18;
+      const ep = easeOutCubic(p);
+      const r = (6 + 16 * ep) * s;
+      const x = entryX + (sx - entryX) * ep;
+      const gy = getSnowY(x, nowSec, safe.maxSnowDepth);
+      const angle = ((x - entryX) / Math.max(8, r)) * 0.9;
+      carveX = x;
+      carveRadius = r;
+      if (Math.random() < 0.42) {
+        burst.push({
+          x: x - dir * r * 0.5,
+          y: gy - 2,
+          vx: -dir * (0.5 + Math.random() * 1.1),
+          vy: -0.5 - Math.random() * 1.2,
+          r: (1.3 + Math.random() * 1.8) * Math.max(0.65, s),
+          life: 0.72,
+          color: '#f8fafc',
+        });
+      }
+      drawRollingBall(x, gy - r + 4 * s, r, angle);
+      return { carveX, carveRadius };
+    }
+
+    // Break apart phase
+    if (t >= 0.86) {
+      if (t < 0.91 && !brokeThisCycle) {
+        const wp = (t - 0.86) / 0.05;
+        const wob = Math.sin(wp * Math.PI * 6) * 5 * wp * s;
+        drawRollingBall(sx + wob * 0.4, baseY, baseR, 0);
+        drawRollingBall(sx + wob * 0.7, midY, midR, 0);
+        drawRollingBall(sx + wob, headY, headR, 0);
+        drawSantaHat(sx + wob + dir * 2 * s, headY - headR + 2 * s, s, -0.15 * dir + wob * 0.02, dir);
+        return { carveX: null, carveRadius: 0 };
+      }
+      if (!brokeThisCycle) {
+        brokeThisCycle = true;
+        spawnSnowBurst(sx, baseY, 16, Math.max(0.6, s));
+        spawnSnowBurst(sx, midY, 14, Math.max(0.65, s * 1.1));
+        spawnSnowBurst(sx, headY, 12, Math.max(0.7, s * 1.15), true);
+      }
+      if (t < 0.97) {
+        const dp = (t - 0.91) / 0.06;
+        const hy = headY - headR + 2 * s + dp * 48 * s;
+        drawSantaHat(sx + dir * (2 + dp * 24) * s, hy, s, -0.15 * dir + dir * dp * 2.2, dir, Math.max(0, 1 - dp));
+      }
+      return { carveX: null, carveRadius: 0 };
+    }
+
+    // Base ball seated
+    drawRollingBall(sx, baseY, baseR, 0);
+
+    // Middle ball rolling & hopping onto base
+    if (t < 0.34) {
+      const p = (t - 0.18) / 0.16;
+      const stopX = sx - dir * (baseR + midR + 8 * s);
+      if (p < 0.72) {
+        const rp = easeOutCubic(p / 0.72);
+        const r = (5 + 11 * rp) * s;
+        const x = entryX + (stopX - entryX) * rp;
+        const gy = getSnowY(x, nowSec, safe.maxSnowDepth);
+        carveX = x;
+        carveRadius = r;
+        if (Math.random() < 0.35) {
+          burst.push({
+            x: x - dir * r * 0.4,
+            y: gy - 2,
+            vx: -dir * (0.4 + Math.random() * 1.0),
+            vy: -0.4 - Math.random() * 1.1,
+            r: (1.2 + Math.random() * 1.6) * Math.max(0.65, s),
+            life: 0.68,
+            color: '#f8fafc',
+          });
+        }
+        drawRollingBall(x, gy - r + 4 * s, r, (x - entryX) / Math.max(6, r));
+      } else {
+        const hp = (p - 0.72) / 0.28;
+        const startY = getSnowY(stopX, nowSec, safe.maxSnowDepth) - midR + 4 * s;
+        const x = stopX + (sx - stopX) * hp;
+        const arcY = Math.sin(hp * Math.PI) * -38 * s;
+        const y = startY + (midY - startY) * hp + arcY;
+        drawRollingBall(x, y, midR, dir * hp * Math.PI);
+      }
+      return { carveX, carveRadius };
+    }
+
+    // Middle ball seated
+    drawRollingBall(sx, midY, midR, 0);
+
+    // Head ball rolling & hopping onto middle
+    if (t < 0.48) {
+      const p = (t - 0.34) / 0.14;
+      const stopX = sx - dir * (baseR + headR + 10 * s);
+      if (p < 0.7) {
+        const rp = easeOutCubic(p / 0.7);
+        const r = (4.5 + 7 * rp) * s;
+        const x = entryX + (stopX - entryX) * rp;
+        const gy = getSnowY(x, nowSec, safe.maxSnowDepth);
+        carveX = x;
+        carveRadius = r;
+        drawRollingBall(x, gy - r + 4 * s, r, (x - entryX) / Math.max(5, r));
+      } else {
+        const hp = (p - 0.7) / 0.3;
+        const startY = getSnowY(stopX, nowSec, safe.maxSnowDepth) - headR + 4 * s;
+        const x = stopX + (sx - stopX) * hp;
+        const arcY = Math.sin(hp * Math.PI) * -52 * s;
+        const y = startY + (headY - startY) * hp + arcY;
+        drawRollingBall(x, y, headR, dir * hp * Math.PI * 1.2);
+      }
+      return { carveX, carveRadius };
+    }
+
+    // Head ball seated
+    drawRollingBall(sx, headY, headR, 0);
+
+    // Face, buttons, scarf, and stick arms
+    if (t >= 0.48) {
+      const fp = Math.min(1, (t - 0.48) / 0.06);
+      ctx.save();
+      ctx.globalAlpha = fp;
+
+      // Stick arms
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = Math.max(1.4, 2.2 * s);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx - midR + 2 * s, midY - 2 * s);
+      ctx.lineTo(sx - midR - 14 * s, midY - 12 * s);
+      ctx.moveTo(sx + midR - 2 * s, midY - 2 * s);
+      ctx.lineTo(sx + midR + 14 * s, midY - 13 * s);
+      ctx.stroke();
+
+      // Coal buttons
+      ctx.fillStyle = '#1e293b';
+      for (const by of [midY - 5 * s, midY + 2 * s, baseY - 6 * s]) {
+        ctx.beginPath();
+        ctx.arc(sx, by, Math.max(1, 1.8 * s), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Eyes
+      ctx.beginPath();
+      ctx.arc(sx - 3.8 * s, headY - 2.5 * s, Math.max(1, 1.5 * s), 0, Math.PI * 2);
+      ctx.arc(sx + 3.8 * s, headY - 2.5 * s, Math.max(1, 1.5 * s), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Carrot nose (points toward rolling direction)
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(sx, headY);
+      ctx.lineTo(sx + dir * 9 * s, headY + 1.8 * s);
+      ctx.lineTo(sx, headY + 3.4 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tiny red scarf
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.roundRect(sx - 10 * s, headY + headR - 3 * s, 20 * s, 4.5 * s, 2 * s);
+      ctx.fill();
+      ctx.fillRect(sx + dir * 3 * s, headY + headR, 4 * s, 9 * s);
+
+      ctx.restore();
+    }
+
+    // Falling red Santa hat from above the keyboard line (never crossing over keys)
+    if (t >= 0.56) {
+      const hp = Math.min(1, (t - 0.56) / 0.12);
+      const dropStartY = Math.max(-40, safe.kbBottom + 6);
+      const landY = headY - headR + 2 * s;
+      const startY = Math.min(dropStartY, landY - 36 * s);
+      const hatY = hp < 1 ? startY + (landY - startY) * easeOutBounce(hp) : landY;
+      const sway = hp < 1 ? Math.sin(hp * Math.PI * 3) * 0.32 * (1 - hp) : 0;
+      const tilt = -0.15 * dir + sway;
+      drawSantaHat(sx + dir * 1 * s, hatY, s, tilt, dir, 1);
+    }
+
+    return { carveX: null, carveRadius: 0 };
+  }
+
   function frame() {
     ctx.clearRect(0, 0, w, h);
-    drawSnowGround();
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+    const now = Date.now();
+    const nowSec = now / 1000;
+    const elapsed = now - start;
+    const rawCycle = Math.floor(elapsed / cycleMs);
+    if (rawCycle !== lastRawCycle) {
+      lastRawCycle = rawCycle;
+      startNewCycle();
+    }
+    const t = (elapsed % cycleMs) / cycleMs;
+    const safe = getSafeBottomInfo();
+
+    // Draw falling snowflakes (keep snow lighter behind keys)
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.5)';
     for (const f of flakes) {
       f.y += f.s;
-      f.x += f.d;
+      f.wobble += 0.025;
+      f.x += f.d + Math.sin(f.wobble) * 0.00025;
       if (f.y > 1) { f.y = -0.02; f.x = Math.random(); }
       if (f.x > 1) f.x = 0;
       if (f.x < 0) f.x = 1;
@@ -524,26 +850,38 @@ if (hintBtn && hintPopover) {
       ctx.arc(f.x * w, f.y * h, f.r, 0, Math.PI * 2);
       ctx.fill();
     }
-    const t = ((Date.now() - start) % cycleMs) / cycleMs;
-    drawSnowman(t);
+
+    // Clip ground, snowman, and bursts strictly below keyboard bottom so keys are never overlapped
+    ctx.save();
+    if (safe.kbBottom > 0) {
+      ctx.beginPath();
+      ctx.rect(0, safe.kbBottom + 2, w, Math.max(0, h - safe.kbBottom));
+      ctx.clip();
+    }
+
+    const { carveX, carveRadius } = drawScene(t, nowSec, safe);
+    drawSnowGround(nowSec, safe.maxSnowDepth, carveX, carveRadius);
+
     for (let i = burst.length - 1; i >= 0; i--) {
       const p = burst[i];
       p.x += p.vx;
       p.y += p.vy;
-      p.vy += 0.12;
-      p.life -= 0.025;
+      p.vy += 0.11;
+      p.life -= 0.02;
       if (p.life <= 0) {
         burst.splice(i, 1);
         continue;
       }
       ctx.save();
       ctx.globalAlpha = p.life;
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = p.color || '#f8fafc';
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
+    ctx.restore();
+
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
