@@ -174,7 +174,8 @@ async function handleInput(key) {
         fetchLeaderboard();
       } else if (data.gameOver) {
         gameOver = true;
-        showToast(`Game Over! Word was ${data.secretWord}`, 4000);
+        waitingBanner.textContent = `Game Over! Word: ${data.secretWord} • Score: ${data.score}`;
+        waitingBanner.classList.remove('hidden');
         fetchLeaderboard();
       }
     } catch {
@@ -281,13 +282,13 @@ async function fetchLeaderboard() {
     } else {
       waitingBanner.classList.add('hidden');
     }
-    if (roundStatus === 'ended' && !gameOver && playerId) {
+    if (roundStatus === 'ended' && playerId && !localStorage.getItem('hackle_solved')) {
       gameOver = true;
       fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
         .then((r) => r.json())
         .then((d) => {
           if (d.secretWord) {
-            waitingBanner.textContent = `⏰ Time's up! Word was: ${d.secretWord}`;
+            waitingBanner.textContent = `⏰ Time's up! Word: ${d.secretWord} • Score: ${d.score ?? 0}`;
             waitingBanner.classList.remove('hidden');
           }
         })

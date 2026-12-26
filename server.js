@@ -442,7 +442,7 @@ const server = http.createServer(async (req, res) => {
       const pid = url.searchParams.get('playerId');
       const player = await scoresCollection.findOne({ playerId: pid });
       if (!player) return sendJson(res, 404, { error: 'Player not found' });
-      return sendJson(res, 200, { secretWord: player.assignedWord });
+      return sendJson(res, 200, { secretWord: player.assignedWord, score: player.score || 0 });
     }
 
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
