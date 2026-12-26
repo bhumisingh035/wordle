@@ -155,6 +155,7 @@ async function handleInput(key) {
 
       if (data.solved) {
         gameOver = true;
+        localStorage.setItem('hackle_solved', '1');
         setTimeout(() => {
           const winModal = document.getElementById('win-modal');
           if (winModal) {
