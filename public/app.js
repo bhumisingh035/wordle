@@ -16,6 +16,7 @@ let keyStates = {};
 
 const boardEl = document.getElementById('board');
 let roundStatus = 'waiting';
+let revealShown = false;
 const waitingBanner = document.getElementById('waiting-banner');
 const keyboardEl = document.getElementById('keyboard');
 const joinScreen = document.getElementById('join-screen');
@@ -282,7 +283,8 @@ async function fetchLeaderboard() {
     } else {
       waitingBanner.classList.add('hidden');
     }
-    if (roundStatus === 'ended' && playerId && !localStorage.getItem('hackle_solved')) {
+    if (roundStatus === 'ended' && playerId && !revealShown && !localStorage.getItem('hackle_solved')) {
+      revealShown = true;
       gameOver = true;
       fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
         .then((r) => r.json())
