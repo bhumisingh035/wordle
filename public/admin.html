@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel // HACKLE</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .admin-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+    }
+    .admin-nav h1 {
+      font-size: 1.15rem;
+      letter-spacing: 1.5px;
+      background: linear-gradient(180deg, #ffffff, #94a3b8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .live-clock {
+      font-family: monospace;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--neon);
+    }
+    .center-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .round-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .round-card label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .round-card input {
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+    .round-card input:focus {
+      border-color: var(--neon);
+    }
+    .btn-pill {
+      padding: 13px;
+      border: none;
+      border-radius: 999px;
+      font-family: 'Trebuchet MS', 'Lucida Sans Unicode', sans-serif;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.2s ease, filter 0.15s ease;
+    }
+    .btn-pill:hover {
+      filter: brightness(1.18);
+      box-shadow: 0 0 18px rgba(192, 132, 252, 0.35);
+    }
+    .btn-pill:active {
+      transform: scale(0.96);
+      box-shadow: 0 0 24px rgba(192, 132, 252, 0.65);
+      filter: brightness(1.3);
+    }
+    .dashboard-grid {
+      width: 100%;
+      max-width: 1080px;
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .dashboard-grid { grid-template-columns: 1fr; }
+    }
+    .btn-pill:hover {
+      filter: brightness(1.1);
+    }
+    .btn-start {
+      background: var(--neon);
+      color: #070b14;
+    }
+    .btn-end {
+      background: #ef4444;
+      color: #fff;
+    }
+    .status-msg {
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--neon);
+      min-height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <nav class="admin-nav">
+    <h1>ADMIN PANEL</h1>
+    <span style="font-family:'Times New Roman', Times, serif; font-weight:800; letter-spacing:2px; font-size:1.15rem; background:linear-gradient(90deg, #ffffff, #a855f7); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">NEXUS: ZERO HOUR</span>
+    <span id="live-clock" class="live-clock"></span>
+  </nav>
+
+  <main class="center-stage">
+    <!-- Slide 1: Admin Key -->
+    <section id="login-slide" class="round-card">
+      <label for="admin-key">Admin Key</label>
+      <div style="position:relative; display:flex; align-items:center;">
+        <input type="password" id="admin-key" placeholder="Enter admin key" style="width:100%; padding-right:42px;" />
+        <button type="button" id="toggle-key-btn" aria-label="Show password" style="position:absolute; right:12px; background:none; border:none; color:#94a3b8; cursor:pointer; display:flex; align-items:center; padding:4px;">
+          <svg id="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+      <button id="unlock-btn" class="btn-pill btn-start" style="margin-top:10px; border-radius:10px; background:rgba(192, 132, 252, 0.25); color:#ffffff; border:1px solid rgba(192, 132, 252, 0.5); font-family:'Poppins', 'Segoe UI', sans-serif; font-weight:500; letter-spacing:0.8px;">Open Panel →</button>
+      <p id="login-msg" class="status-msg" style="color:#ef4444;"></p>
+    </section>
+
+    <!-- Slide 2: Round Controls -->
+    <section id="controls-slide" class="round-card hidden">
+      <label for="round-duration">Game Duration (Minutes)</label>
+      <input type="number" id="round-duration" value="10" min="1" max="120" placeholder="e.g. 10" />
+      <button id="new-round-btn" class="btn-pill" style="border-radius:10px; background:rgba(168, 85, 247, 0.2); color:#ffffff; border:1px solid rgba(168, 85, 247, 0.5); font-family:'Poppins', 'Segoe UI', sans-serif; font-weight:500; letter-spacing:0.8px;">Open Lobby (New Round)</button>
+      <button id="start-game-btn" class="btn-pill" style="border-radius:10px; background:rgba(59, 130, 246, 0.25); color:#ffffff; border:1px solid rgba(59, 130, 246, 0.55); font-family:'Poppins', 'Segoe UI', sans-serif; font-weight:500; letter-spacing:0.8px;">Start Game (Approve)</button>
+      <button id="end-round-btn" class="btn-pill" style="border-radius:10px; background:rgba(239, 68, 68, 0.25); color:#ffffff; border:1px solid rgba(239, 68, 68, 0.55); font-family:'Poppins', 'Segoe UI', sans-serif; font-weight:500; letter-spacing:0.8px;">End Current Round</button>
+      <button id="view-lb-btn" class="btn-pill" style="border-radius:10px; background:var(--bg); color:var(--text); border:1px solid var(--border); font-family:'Poppins', 'Segoe UI', sans-serif; font-weight:500; letter-spacing:0.8px;">View Leaderboard →</button>
+      <p id="admin-msg" class="status-msg"></p>
+    </section>
+
+    <!-- Slide 3: Rules (Left) + Big Leaderboard (Right) -->
+    <section id="leaderboard-slide" class="hidden" style="width:100%; max-width:1280px; display:grid; grid-template-columns:340px 1fr; gap:24px; align-items:start;">
+      <aside class="rules-panel" style="padding:22px;">
+        <h2 style="font-family:'Bodoni MT', Didot, 'Times New Roman', serif; font-size:1.45rem; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:8px;">How to Play</h2>
+        <ul class="rules-list" style="font-size:1.05rem; gap:14px; line-height:1.55; color:#e2e8f0;">
+          <li>Guess the <strong>5-letter word</strong> in <strong>6 tries</strong>.</li>
+          <li>Only real English or tech words are allowed.</li>
+          <li><span class="tag green" style="font-size:0.9rem; padding:3px 9px;">Green</span> Right letter, right spot.</li>
+          <li><span class="tag yellow" style="font-size:0.9rem; padding:3px 9px;">Yellow</span> Right letter, wrong spot.</li>
+          <li><span class="tag gray" style="font-size:0.9rem; padding:3px 9px;">Gray</span> Letter not in word.</li>
+          <li style="font-family:'Adobe Caslon Pro', 'Big Caslon', 'Caslon', Georgia, serif; font-weight:400; font-size:1.02rem; white-space:nowrap;">Faster solve + fewer tries = Top rank!</li>
+        </ul>
+      </aside>
+
+      <div class="leaderboard-panel" style="width:100%; max-height:78vh; min-height:540px; padding:22px;">
+        <div class="lb-header" style="margin-bottom:16px;">
+          <button id="back-controls-btn" class="btn-pill" style="padding:8px 16px; font-size:0.9rem; background:var(--bg); color:var(--text); border:1px solid var(--border);">← Back</button>
+          <h2 style="font-family:'Times New Roman', Times, serif; font-weight:700; font-size:1.5rem; letter-spacing:1px;">Leaderboard</h2>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button id="toggle-final-btn" class="btn-pill" style="padding:6px 14px; font-size:0.82rem; background:rgba(168, 85, 247, 0.25); color:#fff; border:1px solid rgba(168, 85, 247, 0.55);">Final Score</button>
+            <span style="display:inline-flex; align-items:center; gap:7px; color:#ffffff; font-weight:300; font-size:0.9rem; letter-spacing:1.2px;">
+              <span style="width:9px; height:9px; border-radius:50%; background:#10b981; display:inline-block;"></span>
+              <span id="round-status-badge">ACTIVE</span>
+            </span>
+          </div>
+        </div>
+        <div class="lb-table-wrap">
+          <table class="lb-table" style="font-size:1.1rem;">
+            <thead>
+              <tr style="text-transform:uppercase; letter-spacing:1.2px; font-size:0.9rem; font-weight:700; color:#94a3b8;">
+                <th style="color:#94a3b8;">#</th>
+                <th style="color:#94a3b8;">TEAM</th>
+                <th style="color:#94a3b8;">TRIES</th>
+                <th style="color:#94a3b8;">TIME</th>
+                <th style="color:#94a3b8;">SCORE</th>
+              </tr>
+            </thead>
+            <tbody id="admin-lb-body" style="color:#ffffff;">
+              <tr><td colspan="5" class="empty">Waiting for teams...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('live-clock').textContent = now.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      });
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    const loginSlide = document.getElementById('login-slide');
+    const controlsSlide = document.getElementById('controls-slide');
+    const keyInput = document.getElementById('admin-key');
+    const loginMsg = document.getElementById('login-msg');
+    const adminMsg = document.getElementById('admin-msg');
+
+    let savedKey = sessionStorage.getItem('hackle_admin_key') || '';
+    const savedSlide = sessionStorage.getItem('hackle_admin_slide') || 'login';
+    if (savedKey && savedSlide !== 'login') {
+      loginSlide.classList.add('hidden');
+      if (savedSlide === 'leaderboard') {
+        leaderboardSlide.classList.remove('hidden');
+      } else {
+        controlsSlide.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('toggle-key-btn').onclick = () => {
+      const eye = document.getElementById('eye-icon');
+      const isHidden = keyInput.type === 'password';
+      keyInput.type = isHidden ? 'text' : 'password';
+      eye.innerHTML = isHidden
+        ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>'
+        : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
+    };
+
+    document.getElementById('unlock-btn').onclick = async () => {
+      const val = keyInput.value.trim();
+      if (!val) {
+        loginMsg.textContent = 'Please enter admin key';
+        return;
+      }
+      try {
+        const res = await fetch('/api/admin/verify', {
+          method: 'POST',
+          headers: { 'x-admin-key': val },
+        });
+        if (!res.ok) {
+          loginMsg.textContent = '❌ Invalid admin key';
+          return;
+        }
+        savedKey = val;
+        sessionStorage.setItem('hackle_admin_key', savedKey);
+        sessionStorage.setItem('hackle_admin_slide', 'controls');
+        loginMsg.textContent = '';
+        loginSlide.classList.add('hidden');
+        controlsSlide.classList.remove('hidden');
+      } catch {
+        loginMsg.textContent = '❌ Server unreachable';
+      }
+    };
+
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('unlock-btn').click();
+    });
+
+    async function sendAction(action) {
+      const durationMinutes = Number(document.getElementById('round-duration').value);
+      try {
+        const res = await fetch('/api/admin/round', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-key': savedKey },
+          body: JSON.stringify({ action, durationMinutes }),
+        });
+        const data = await res.json();
+        if (res.status === 403) {
+          controlsSlide.classList.add('hidden');
+          loginSlide.classList.remove('hidden');
+          loginMsg.textContent = 'Invalid admin key';
+          return;
+        }
+        const durText = data.durationMinutes ? ` • ${data.durationMinutes} min` : '';
+        adminMsg.textContent = res.ok
+          ? `✅ Round #${data.roundId || ''} (${data.status}${durText})`
+          : `❌ ${data.error}`;
+        if (res.ok && data.status) syncButtonStates(data.status);
+      } catch {
+        adminMsg.textContent = '❌ Server unreachable';
+      }
+    }
+
+    function syncButtonStates(status) {
+      const startBtn = document.getElementById('start-game-btn');
+      const endBtn = document.getElementById('end-round-btn');
+      if (status === 'active') {
+        startBtn.style.background = 'rgba(59, 130, 246, 0.55)';
+        startBtn.style.boxShadow = '0 0 20px rgba(59, 130, 246, 0.7)';
+        endBtn.style.background = 'rgba(239, 68, 68, 0.15)';
+        endBtn.style.boxShadow = 'none';
+      } else {
+        endBtn.style.background = 'rgba(239, 68, 68, 0.55)';
+        endBtn.style.boxShadow = '0 0 20px rgba(239, 68, 68, 0.7)';
+        startBtn.style.background = 'rgba(59, 130, 246, 0.15)';
+        startBtn.style.boxShadow = 'none';
+      }
+    }
+
+    fetch('/api/leaderboard').then(r => r.json()).then(d => { if (d.status) syncButtonStates(d.status); }).catch(() => {});
+
+    const leaderboardSlide = document.getElementById('leaderboard-slide');
+
+    document.getElementById('view-lb-btn').onclick = () => {
+      controlsSlide.classList.add('hidden');
+      leaderboardSlide.classList.remove('hidden');
+      sessionStorage.setItem('hackle_admin_slide', 'leaderboard');
+      refreshLeaderboard();
+    };
+
+    document.getElementById('back-controls-btn').onclick = () => {
+      leaderboardSlide.classList.add('hidden');
+      controlsSlide.classList.remove('hidden');
+      sessionStorage.setItem('hackle_admin_slide', 'controls');
+    };
+
+    let lbMode = 'round';
+    const toggleFinalBtn = document.getElementById('toggle-final-btn');
+    toggleFinalBtn.onclick = () => {
+      lbMode = lbMode === 'round' ? 'final' : 'round';
+      toggleFinalBtn.textContent = lbMode === 'final' ? 'Current Round' : 'Final Score';
+      refreshLeaderboard();
+    };
+
+    async function refreshLeaderboard() {
+      if (leaderboardSlide.classList.contains('hidden')) return;
+      try {
+        const res = await fetch('/api/leaderboard?mode=' + lbMode);
+        const data = await res.json();
+        document.getElementById('round-status-badge').textContent = data.status.toUpperCase();
+        const lbBody = document.getElementById('admin-lb-body');
+        if (!data.leaderboard.length) {
+          lbBody.innerHTML = '<tr><td colspan="5" class="empty">Waiting for teams...</td></tr>';
+          return;
+        }
+        lbBody.innerHTML = data.leaderboard.map((p, idx) => `
+          <tr>
+            <td><strong>${idx + 1}</strong></td>
+            <td>${p.name}</td>
+            <td>${p.attempts}/6</td>
+            <td>${p.timeSec !== null ? p.timeSec + 's' : '—'}</td>
+            <td><strong>${p.solved ? p.score : '—'}</strong></td>
+          </tr>
+        `).join('');
+      } catch {}
+    }
+
+    document.getElementById('new-round-btn').onclick = () => sendAction('new_round').then(refreshLeaderboard);
+    document.getElementById('start-game-btn').onclick = () => sendAction('start_game').then(refreshLeaderboard);
+    document.getElementById('end-round-btn').onclick = () => sendAction('end_round').then(refreshLeaderboard);
+    setInterval(refreshLeaderboard, 3000);
+  </script>
+</body>
+</html>

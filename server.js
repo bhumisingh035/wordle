@@ -1,0 +1,526 @@
+try { process.loadEnvFile(); } catch {}
+require('dns').setServers(['8.8.8.8', '1.1.1.1']);
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { MongoClient } = require('mongodb');
+
+const PORT = process.env.PORT || 3000;
+const ADMIN_KEY = process.env.ADMIN_KEY || 'hack2027';
+const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017';
+const MONGO_DB = process.env.MONGO_DB || 'hackle';
+
+let scoresCollection = null;
+let roundsCollection = null;
+let roundTimer = null;
+
+async function initDb() {
+  const client = new MongoClient(MONGO_URI, {
+    tls: true,
+    tlsAllowInvalidCertificates: true,
+  });
+  await client.connect();
+  const db = client.db(MONGO_DB);
+  scoresCollection = db.collection('scores');
+  roundsCollection = db.collection('rounds');
+  await scoresCollection.createIndex({ playerId: 1 }, { unique: true });
+  await scoresCollection.createIndex({ score: -1, attempts: 1 });
+  const existingRound = await roundsCollection.findOne({ _id: 'current' });
+  if (!existingRound) {
+    await roundsCollection.insertOne({
+      _id: 'current',
+      roundId: 1,
+      status: 'waiting',
+      startedAt: null,
+      roundEndsAt: null,
+    });
+  }
+  console.log(`🗄️  MongoDB connected (${MONGO_DB}.scores & ${MONGO_DB}.rounds)`);
+}
+
+// Hackathon / Tech 5-letter words
+const HACKATHON_WORDS = [
+  'DEBUG', 'STACK', 'REACT', 'CLOUD', 'LINUX', 'MERGE', 'ASYNC', 'PROXY',
+  'TOKEN', 'CACHE', 'QUERY', 'FETCH', 'BUILD', 'NODES', 'PIXEL', 'LOGIC',
+  'BYTES', 'ARRAY', 'SHELL', 'SWIFT', 'FLASK', 'KAFKA', 'NGINX', 'PORTS',
+  'HOSTS', 'PATCH', 'CLONE', 'SCOPE', 'ROUTE', 'STATE', 'HOOKS', 'TYPES',
+  'MODEL', 'TRAIN', 'GRAPH', 'QUEUE', 'MUTEX', 'SHARD', 'INDEX', 'PARSE',
+  'REGEX', 'STYLE', 'FRAME', 'CYBER', 'HACKS', 'CODES', 'VIRUS'
+].filter((w) => w.length === 5);
+
+const COMMON_ENGLISH_WORDS = [
+  'ABOUT', 'ABOVE', 'ABUSE', 'ACTOR', 'ACUTE', 'ADMIT', 'ADOPT', 'ADULT', 'AFTER', 'AGAIN',
+  'AGENT', 'AGREE', 'AHEAD', 'ALARM', 'ALBUM', 'ALERT', 'ALIKE', 'ALIVE', 'ALLOW', 'ALONE',
+  'ALONG', 'ALTER', 'AMONG', 'ANGER', 'ANGLE', 'ANGRY', 'APART', 'APPLE', 'APPLY', 'ARENA',
+  'ARGUE', 'ARISE', 'ASIDE', 'ASSET', 'AUDIO', 'AUDIT', 'AVOID', 'AWARD', 'AWARE', 'BADLY',
+  'BAKER', 'BASES', 'BASIC', 'BASIS', 'BEACH', 'BEGAN', 'BEGIN', 'BEGUN', 'BEING', 'BELOW',
+  'BENCH', 'BIRTH', 'BLACK', 'BLAME', 'BLIND', 'BLOCK', 'BLOOD', 'BOARD', 'BOOST', 'BOOTH',
+  'BOUND', 'BRAIN', 'BRAND', 'BREAD', 'BREAK', 'BREED', 'BRIEF', 'BRING', 'BROAD', 'BROKE',
+  'BROWN', 'BUILT', 'BUYER', 'CABLE', 'CARRY', 'CATCH', 'CAUSE', 'CHAIN', 'CHAIR', 'CHART',
+  'CHASE', 'CHEAP', 'CHECK', 'CHEST', 'CHIEF', 'CHILD', 'CHOSE', 'CIVIL', 'CLAIM', 'CLASS',
+  'CLEAN', 'CLEAR', 'CLICK', 'CLOCK', 'CLOSE', 'COACH', 'COAST', 'COULD', 'COUNT', 'COURT',
+  'COVER', 'CRAFT', 'CRASH', 'CREAM', 'CRIME', 'CROSS', 'CROWD', 'CROWN', 'CURVE', 'CYCLE',
+  'DAILY', 'DANCE', 'DATED', 'DEALT', 'DEATH', 'DEBUT', 'DELAY', 'DEPTH', 'DOING', 'DOUBT',
+  'DOZEN', 'DRAFT', 'DRAMA', 'DRAWN', 'DREAM', 'DRESS', 'DRINK', 'DRIVE', 'DROVE', 'DYING',
+  'EAGER', 'EARLY', 'EARTH', 'EIGHT', 'ELITE', 'EMPTY', 'ENEMY', 'ENJOY', 'ENTER', 'ENTRY',
+  'EQUAL', 'ERROR', 'EVENT', 'EVERY', 'EXACT', 'EXIST', 'EXTRA', 'FAITH', 'FALSE', 'FAULT',
+  'FIBER', 'FIELD', 'FIFTH', 'FIFTY', 'FIGHT', 'FINAL', 'FIRST', 'FIXED', 'FLASH', 'FLEET',
+  'FLOOR', 'FLUID', 'FOCUS', 'FORCE', 'FORTH', 'FORTY', 'FORUM', 'FOUND', 'FRAUD', 'FRESH',
+  'FRONT', 'FRUIT', 'FULLY', 'FUNNY', 'GIANT', 'GIVEN', 'GLASS', 'GLOBE', 'GOING', 'GRACE',
+  'GRADE', 'GRAND', 'GRANT', 'GRASS', 'GREAT', 'GREEN', 'GROSS', 'GROUP', 'GROWN', 'GUARD',
+  'GUESS', 'GUEST', 'GUIDE', 'HAPPY', 'HEART', 'HEAVY', 'HENCE', 'HORSE', 'HOTEL', 'HOUSE',
+  'HUMAN', 'IDEAL', 'IMAGE', 'INNER', 'INPUT', 'ISSUE', 'JOINT', 'JUDGE', 'KNOWN', 'LABEL',
+  'LARGE', 'LASER', 'LATER', 'LAUGH', 'LAYER', 'LEARN', 'LEASE', 'LEAST', 'LEAVE', 'LEGAL',
+  'LEVEL', 'LIGHT', 'LIMIT', 'LINKS', 'LIVES', 'LOCAL', 'LOOSE', 'LOWER', 'LUCKY', 'LUNCH',
+  'LYING', 'MAGIC', 'MAJOR', 'MAKER', 'MARCH', 'MATCH', 'MAYBE', 'MAYOR', 'MEANT', 'MEDIA',
+  'METAL', 'MIGHT', 'MINOR', 'MINUS', 'MIXED', 'MONEY', 'MONTH', 'MORAL', 'MOTOR', 'MOUNT',
+  'MOUSE', 'MOUTH', 'MOVIE', 'MUSIC', 'NEEDS', 'NEVER', 'NEWLY', 'NIGHT', 'NOISE', 'NORTH',
+  'NOTED', 'NOVEL', 'NURSE', 'OCCUR', 'OCEAN', 'OFFER', 'OFTEN', 'ORDER', 'OTHER', 'OUGHT',
+  'PAINT', 'PANEL', 'PAPER', 'PARTY', 'PEACE', 'PHASE', 'PHONE', 'PHOTO', 'PIECE', 'PILOT',
+  'PITCH', 'PLACE', 'PLAIN', 'PLANE', 'PLANT', 'PLATE', 'POINT', 'POUND', 'POWER', 'PRESS',
+  'PRICE', 'PRIDE', 'PRIME', 'PRINT', 'PRIOR', 'PRIZE', 'PROOF', 'PROUD', 'PROVE', 'QUEEN',
+  'QUICK', 'QUIET', 'QUITE', 'RADIO', 'RAISE', 'RANGE', 'RAPID', 'RATIO', 'REACH', 'READY',
+  'REFER', 'RIGHT', 'RIVAL', 'RIVER', 'ROUGH', 'ROUND', 'ROYAL', 'RURAL', 'SCALE', 'SCENE',
+  'SCORE', 'SENSE', 'SERVE', 'SEVEN', 'SHALL', 'SHAPE', 'SHARE', 'SHARP', 'SHEET', 'SHELF',
+  'SHIFT', 'SHIRT', 'SHOCK', 'SHOOT', 'SHORT', 'SHOWN', 'SIGHT', 'SINCE', 'SIXTH', 'SIXTY',
+  'SIZED', 'SKILL', 'SLEEP', 'SLIDE', 'SMALL', 'SMART', 'SMILE', 'SMOKE', 'SOLID', 'SOLVE',
+  'SORRY', 'SOUND', 'SOUTH', 'SPACE', 'SPARE', 'SPEAK', 'SPEED', 'SPEND', 'SPENT', 'SPLIT',
+  'SPOKE', 'SPORT', 'STAFF', 'STAGE', 'STAKE', 'STAND', 'START', 'STEAM', 'STEEL', 'STICK',
+  'STILL', 'STOCK', 'STONE', 'STOOD', 'STORE', 'STORM', 'STORY', 'STRIP', 'STUCK', 'STUDY',
+  'STUFF', 'SUGAR', 'SUITE', 'SUPER', 'SWEET', 'TABLE', 'TAKEN', 'TASTE', 'TAXES', 'TEACH',
+  'TEETH', 'THANK', 'THEFT', 'THEIR', 'THEME', 'THERE', 'THESE', 'THICK', 'THING', 'THINK',
+  'THIRD', 'THOSE', 'THREE', 'THREW', 'THROW', 'TIGHT', 'TIMES', 'TIRED', 'TITLE', 'TODAY',
+  'TOPIC', 'TOTAL', 'TOUCH', 'TOUGH', 'TOWER', 'TRACK', 'TRADE', 'TREAT', 'TREND', 'TRIAL',
+  'TRIED', 'TRIES', 'TRUCK', 'TRULY', 'TRUST', 'TRUTH', 'TWICE', 'UNDER', 'UNDUE', 'UNION',
+  'UNITY', 'UNTIL', 'UPPER', 'UPSET', 'URBAN', 'USAGE', 'USUAL', 'VALID', 'VALUE', 'VIDEO',
+  'VISIT', 'VITAL', 'VOICE', 'WASTE', 'WATCH', 'WATER', 'WHEEL', 'WHERE', 'WHICH', 'WHILE',
+  'WHITE', 'WHOLE', 'WHOSE', 'WOMAN', 'WOMEN', 'WORLD', 'WORRY', 'WORSE', 'WORST', 'WORTH',
+  'WOULD', 'WOUND', 'WRITE', 'WRONG', 'WROTE', 'YIELD', 'YOUNG', 'YOUTH'
+];
+
+const VALID_WORDS = new Set([...HACKATHON_WORDS, ...COMMON_ENGLISH_WORDS]);
+
+async function getCurrentRound() {
+  return roundsCollection.findOne({ _id: 'current' });
+}
+
+async function getLeaderboard(roundId, mode = 'round') {
+  if (mode === 'final') {
+    const agg = await scoresCollection
+      .aggregate([
+        {
+          $group: {
+            _id: '$teamName',
+            totalScore: { $sum: '$score' },
+            attempts: { $sum: '$attempts' },
+            solvedCount: { $sum: { $cond: ['$solved', 1, 0] } },
+          },
+        },
+        { $sort: { totalScore: -1, solvedCount: -1, attempts: 1 } },
+        { $limit: 100 },
+      ])
+      .toArray();
+
+    return agg.map((t) => ({
+      id: t._id,
+      name: t._id,
+      team: '',
+      solved: t.solvedCount > 0,
+      attempts: t.attempts,
+      score: t.totalScore,
+      timeSec: null,
+    }));
+  }
+
+  const list = await scoresCollection
+    .find(
+      { roundId },
+      { projection: { _id: 0, playerId: 1, teamName: 1, solved: 1, attempts: 1, score: 1, startedAt: 1, finishedAt: 1 } }
+    )
+    .toArray();
+
+  list.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.solved !== b.solved) return a.solved ? -1 : 1;
+    if (a.attempts !== b.attempts) return a.attempts - b.attempts;
+    const aMs = a.finishedAt && a.startedAt ? a.finishedAt - a.startedAt : 999999999;
+    const bMs = b.finishedAt && b.startedAt ? b.finishedAt - b.startedAt : 999999999;
+    return aMs - bMs;
+  });
+
+  return list.slice(0, 100).map((p) => ({
+    id: p.playerId,
+    name: p.teamName,
+    team: '',
+    solved: p.solved,
+    attempts: p.attempts,
+    score: p.score,
+    timeSec: p.finishedAt && p.startedAt ? ((p.finishedAt - p.startedAt) / 1000).toFixed(2) : null,
+  }));
+}
+
+function computeScore(solved, attempts, timeMs, lastEvaluation = []) {
+  if (!solved) {
+    // Partial points for unsolved: 20 per green, 10 per yellow (max 90)
+    let partial = 0;
+    for (const ev of lastEvaluation) {
+      if (ev === 'correct') partial += 20;
+      else if (ev === 'present') partial += 10;
+    }
+    return partial;
+  }
+  const base = (8 - attempts) * 100; // Row 1: 700, Row 2: 600 ... Row 6: 200
+  const seconds = Math.floor(timeMs / 1000);
+  const timeBonus = Math.max(0, 300 - seconds); // Up to 300 bonus -> Max 1000
+  return base + timeBonus;
+}
+
+function evaluateGuess(guess, target) {
+  const result = Array(5).fill('absent');
+  const targetArr = target.split('');
+  const guessArr = guess.split('');
+
+  // First pass: exact matches
+  for (let i = 0; i < 5; i++) {
+    if (guessArr[i] === targetArr[i]) {
+      result[i] = 'correct';
+      targetArr[i] = null;
+      guessArr[i] = null;
+    }
+  }
+
+  // Second pass: present in wrong position
+  for (let i = 0; i < 5; i++) {
+    if (guessArr[i] !== null) {
+      const idx = targetArr.indexOf(guessArr[i]);
+      if (idx !== -1) {
+        result[i] = 'present';
+        targetArr[idx] = null;
+      }
+    }
+  }
+
+  return result;
+}
+
+function sendJson(res, statusCode, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+  });
+  res.end(body);
+}
+
+function parseBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1e5) {
+        req.destroy();
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+  });
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.mp4': 'video/mp4',
+};
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+    });
+    return res.end();
+  }
+
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const pathname = url.pathname;
+
+  try {
+    // --- API ROUTES ---
+    if (pathname === '/api/health' && req.method === 'GET') {
+      const round = await getCurrentRound();
+      const playersCount = await scoresCollection.countDocuments();
+      return sendJson(res, 200, {
+        ok: true,
+        roundId: round.roundId,
+        status: round.status,
+        playersCount,
+      });
+    }
+
+    if (pathname === '/api/join' && req.method === 'POST') {
+      const { name, playerId } = await parseBody(req);
+      const cleanName = String(name || '').trim().slice(0, 24);
+      if (!cleanName) {
+        return sendJson(res, 400, { error: 'Team name is required' });
+      }
+
+      const round = await getCurrentRound();
+
+      if (playerId) {
+        const existing = await scoresCollection.findOne({ playerId });
+        if (existing) {
+          return sendJson(res, 200, {
+            playerId: existing.playerId,
+            roundId: round.roundId,
+            status: round.status,
+            player: {
+              name: existing.teamName,
+              team: '',
+              guesses: existing.guesses || [],
+              evaluations: existing.evaluations || [],
+              solved: existing.solved,
+              attempts: existing.attempts,
+              score: existing.score,
+            },
+          });
+        }
+      }
+
+      const newId = crypto.randomUUID();
+      const randomWord = HACKATHON_WORDS[Math.floor(Math.random() * HACKATHON_WORDS.length)];
+      const now = Date.now();
+
+      await scoresCollection.insertOne({
+        roundId: round.roundId,
+        playerId: newId,
+        teamName: cleanName,
+        assignedWord: randomWord,
+        score: 0,
+        guesses: [],
+        evaluations: [],
+        attempts: 0,
+        solved: false,
+        startedAt: now,
+      });
+
+      return sendJson(res, 200, {
+        playerId: newId,
+        roundId: round.roundId,
+        status: round.status,
+        player: {
+          name: cleanName,
+          team: '',
+          guesses: [],
+          evaluations: [],
+          solved: false,
+          attempts: 0,
+          score: 0,
+        },
+      });
+    }
+
+    if (pathname === '/api/guess' && req.method === 'POST') {
+      const round = await getCurrentRound();
+      if (round.status === 'active' && round.roundEndsAt && Date.now() >= round.roundEndsAt) {
+        await roundsCollection.updateOne({ _id: 'current' }, { $set: { status: 'ended' } });
+        round.status = 'ended';
+      }
+      if (round.status !== 'active') {
+        return sendJson(res, 400, { error: 'Time is up! Round has ended.' });
+      }
+
+      const { playerId, guess } = await parseBody(req);
+      const player = await scoresCollection.findOne({ playerId });
+      if (!player) {
+        return sendJson(res, 404, { error: 'Team not found. Please rejoin.' });
+      }
+
+      if (player.solved || player.attempts >= 6) {
+        return sendJson(res, 400, { error: 'Game already finished for this round' });
+      }
+
+      const cleanGuess = String(guess || '').trim().toUpperCase();
+      if (!/^[A-Z]{5}$/.test(cleanGuess)) {
+        return sendJson(res, 400, { error: 'Guess must be 5 letters (A-Z)' });
+      }
+      if (!VALID_WORDS.has(cleanGuess)) {
+        return sendJson(res, 400, { error: 'Not in word list' });
+      }
+
+      const evaluation = evaluateGuess(cleanGuess, player.assignedWord);
+      const nextAttempts = player.attempts + 1;
+      const isWin = cleanGuess === player.assignedWord;
+      const now = Date.now();
+      const nextScore = isWin
+        ? computeScore(true, nextAttempts, now - player.startedAt)
+        : computeScore(false, nextAttempts, 0, evaluation);
+
+      await scoresCollection.updateOne(
+        { playerId },
+        {
+          $push: { guesses: cleanGuess, evaluations: evaluation },
+          $set: {
+            attempts: nextAttempts,
+            solved: isWin,
+            score: nextScore,
+            ...(isWin || nextAttempts >= 6 ? { finishedAt: now } : {}),
+          },
+        }
+      );
+
+      const revealWord = isWin || nextAttempts >= 6 ? player.assignedWord : null;
+
+      return sendJson(res, 200, {
+        evaluation,
+        solved: isWin,
+        attempts: nextAttempts,
+        score: nextScore,
+        gameOver: isWin || nextAttempts >= 6,
+        secretWord: revealWord,
+      });
+    }
+
+    if (pathname === '/api/leaderboard' && req.method === 'GET') {
+      const mode = url.searchParams.get('mode') === 'final' ? 'final' : 'round';
+      const round = await getCurrentRound();
+      const [totalPlayers, leaderboard] = await Promise.all([
+        scoresCollection.countDocuments({ roundId: round.roundId }),
+        getLeaderboard(round.roundId, mode),
+      ]);
+      return sendJson(res, 200, {
+        roundId: round.roundId,
+        status: round.status,
+        roundEndsAt: round.roundEndsAt,
+        mode,
+        totalPlayers,
+        leaderboard,
+      });
+    }
+
+    // --- ADMIN ROUTES ---
+    if (pathname === '/api/admin/verify' && req.method === 'POST') {
+      const adminKey = req.headers['x-admin-key'];
+      if (adminKey !== ADMIN_KEY) {
+        return sendJson(res, 403, { error: 'Invalid admin key' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/admin/round' && req.method === 'POST') {
+      const adminKey = req.headers['x-admin-key'];
+      if (adminKey !== ADMIN_KEY) {
+        return sendJson(res, 403, { error: 'Invalid admin key' });
+      }
+
+      const { action, durationMinutes } = await parseBody(req);
+      const round = await getCurrentRound();
+
+      if (action === 'new_round') {
+        if (roundTimer) clearTimeout(roundTimer);
+        const nextRoundId = round.roundId + 1;
+        await roundsCollection.updateOne(
+          { _id: 'current' },
+          { $set: { roundId: nextRoundId, status: 'waiting', startedAt: null, roundEndsAt: null } }
+        );
+        return sendJson(res, 200, { ok: true, roundId: nextRoundId, status: 'waiting' });
+      }
+
+      if (action === 'start_game') {
+        if (roundTimer) clearTimeout(roundTimer);
+        const mins = Number(durationMinutes);
+        const hasDuration = Number.isFinite(mins) && mins > 0;
+        const now = Date.now();
+        const roundEndsAt = hasDuration ? now + mins * 60 * 1000 : null;
+        const targetRoundId = round.roundId;
+
+        await scoresCollection.updateMany({}, { $set: { startedAt: now } });
+        await roundsCollection.updateOne(
+          { _id: 'current' },
+          { $set: { status: 'active', startedAt: now, roundEndsAt } }
+        );
+
+        if (hasDuration) {
+          roundTimer = setTimeout(async () => {
+            const r = await getCurrentRound();
+            if (r && r.roundId === targetRoundId && r.status === 'active') {
+              await roundsCollection.updateOne({ _id: 'current' }, { $set: { status: 'ended' } });
+            }
+          }, mins * 60 * 1000);
+        } else {
+          roundTimer = null;
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          roundId: targetRoundId,
+          status: 'active',
+          durationMinutes: hasDuration ? mins : null,
+        });
+      }
+
+      if (action === 'end_round') {
+        if (roundTimer) {
+          clearTimeout(roundTimer);
+          roundTimer = null;
+        }
+        await roundsCollection.updateOne(
+          { _id: 'current' },
+          { $set: { status: 'ended', roundEndsAt: null } }
+        );
+        return sendJson(res, 200, { ok: true, status: 'ended' });
+      }
+
+      return sendJson(res, 400, { error: 'Unknown action' });
+    }
+
+    // --- STATIC FILES ---
+    let filePath = pathname === '/' ? '/index.html' : pathname;
+    if (pathname === '/admin') filePath = '/admin.html';
+
+    const fullPath = path.join(__dirname, 'public', filePath);
+    if (!fullPath.startsWith(path.join(__dirname, 'public'))) {
+      res.writeHead(403);
+      return res.end('Forbidden');
+    }
+
+    if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+      const ext = path.extname(fullPath);
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      return fs.createReadStream(fullPath).pipe(res);
+    }
+
+    res.writeHead(404);
+    res.end('Not Found');
+  } catch (err) {
+    sendJson(res, 500, { error: err.message || 'Internal Server Error' });
+  }
+});
+
+initDb()
+  .then(() => {
+    server.listen(PORT, () => {
+      console.log(`🚀 Hackathon Wordle Server running at http://localhost:${PORT}`);
+      console.log(`🔐 Admin panel: http://localhost:${PORT}/admin (Key: ${ADMIN_KEY})`);
+    });
+  })
+  .catch((err) => {
+    console.error('❌ MongoDB connection failed:', err.message);
+    process.exit(1);
+  });
