@@ -166,6 +166,7 @@ async function handleInput(key) {
                 winModal.classList.add('hidden');
                 const v = document.getElementById('win-cat-video');
                 if (v) v.pause();
+                showToast(`🎉 Congratulations! Score: ${data.score}`, 5000);
               }, 800);
             }, 7003);
           }
