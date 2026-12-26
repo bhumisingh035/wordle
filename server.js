@@ -448,6 +448,10 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
       const mode = url.searchParams.get('mode') === 'final' ? 'final' : 'round';
       const round = await getCurrentRound();
+      if (round.status === 'active' && round.roundEndsAt && Date.now() >= round.roundEndsAt) {
+        await roundsCollection.updateOne({ _id: 'current' }, { $set: { status: 'ended' } });
+        round.status = 'ended';
+      }
       const [totalPlayers, leaderboard] = await Promise.all([
         scoresCollection.countDocuments({ roundId: round.roundId }),
         getLeaderboard(round.roundId, mode),

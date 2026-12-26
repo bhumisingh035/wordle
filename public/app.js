@@ -992,6 +992,9 @@ function updateGameTimer() {
   const m = String(Math.floor(diff / 60)).padStart(2, '0');
   const s = String(diff % 60).padStart(2, '0');
   gameTimerEl.textContent = `⏱ ${m}:${s}`;
+  if (diff === 0 && !gameOver) {
+    fetchLeaderboard();
+  }
 }
 if (roundEndsAt && roundEndsAt > Date.now()) {
   roundStatus = 'active';
