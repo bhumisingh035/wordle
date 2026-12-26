@@ -430,6 +430,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { hint, alreadyUsed: false });
     }
 
+    if (pathname === '/api/reveal' && req.method === 'GET') {
+      const round = await getCurrentRound();
+      if (round.status === 'active' && round.roundEndsAt && Date.now() >= round.roundEndsAt) {
+        await roundsCollection.updateOne({ _id: 'current' }, { $set: { status: 'ended' } });
+        round.status = 'ended';
+      }
+      if (round.status !== 'ended') {
+        return sendJson(res, 403, { error: 'Round is still active' });
+      }
+      const pid = url.searchParams.get('playerId');
+      const player = await scoresCollection.findOne({ playerId: pid });
+      if (!player) return sendJson(res, 404, { error: 'Player not found' });
+      return sendJson(res, 200, { secretWord: player.assignedWord });
+    }
+
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
       const mode = url.searchParams.get('mode') === 'final' ? 'final' : 'round';
       const round = await getCurrentRound();

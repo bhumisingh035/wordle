@@ -280,6 +280,15 @@ async function fetchLeaderboard() {
     } else {
       waitingBanner.classList.add('hidden');
     }
+    if (roundStatus === 'ended' && !gameOver && playerId) {
+      gameOver = true;
+      fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.secretWord) showToast(`⏰ Time's up! Word was ${d.secretWord}`, 6000);
+        })
+        .catch(() => {});
+    }
 
     if (!data.leaderboard.length) {
       lbBody.innerHTML = '<tr><td colspan="4" class="empty">Waiting for solves...</td></tr>';
