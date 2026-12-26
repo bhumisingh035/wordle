@@ -168,11 +168,13 @@ async function handleInput(key) {
                 winModal.classList.add('hidden');
                 const v = document.getElementById('win-cat-video');
                 if (v) v.pause();
-                showResultScreen({
-                  title: '🎉 Congratulations!',
-                  score: data.score,
-                  timeSec: data.timeSec,
-                });
+                setTimeout(() => {
+                  showResultScreen({
+                    title: '🎉 Congratulations!',
+                    score: data.score,
+                    timeSec: data.timeSec,
+                  });
+                }, 1000);
               }, 300);
             }, 7003);
           }
