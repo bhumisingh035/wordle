@@ -168,7 +168,11 @@ async function handleInput(key) {
                 winModal.classList.add('hidden');
                 const v = document.getElementById('win-cat-video');
                 if (v) v.pause();
-                showToast(`🎉 Congratulations! Score: ${data.score}`, 5000);
+                showResultScreen({
+                  title: '🎉 Congratulations!',
+                  score: data.score,
+                  timeSec: data.timeSec,
+                });
               }, 300);
             }, 7003);
           }
@@ -176,8 +180,13 @@ async function handleInput(key) {
         fetchLeaderboard();
       } else if (data.gameOver) {
         gameOver = true;
-        waitingBanner.textContent = `Game Over! Word: ${data.secretWord} • Score: ${data.score}`;
-        waitingBanner.classList.remove('hidden');
+        setTimeout(() => {
+          showResultScreen({
+            title: 'Game Over!',
+            word: data.secretWord,
+            score: data.score,
+          });
+        }, 910);
         fetchLeaderboard();
       }
     } catch {
@@ -292,11 +301,14 @@ async function fetchLeaderboard() {
         .then((r) => r.json())
         .then((d) => {
           if (d.secretWord) {
-            waitingBanner.textContent = `⏰ Time's up! Word: ${d.secretWord} • Score: ${d.score ?? 0}`;
-            waitingBanner.classList.remove('hidden');
+            showResultScreen({
+              title: "⏰ Time's Up!",
+              word: d.secretWord,
+              score: d.score ?? 0,
+            });
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     if (!data.leaderboard.length) {
@@ -356,6 +368,28 @@ function startCatChromaKey() {
     requestAnimationFrame(renderFrame);
   }
   requestAnimationFrame(renderFrame);
+}
+
+function showResultScreen({ title, word = null, score = 0, timeSec = null }) {
+  const screen = document.getElementById('result-screen');
+  if (!screen) return;
+  document.getElementById('res-title').textContent = title;
+  document.getElementById('res-score').textContent = score;
+  const wordBox = document.getElementById('res-word-box');
+  if (word) {
+    document.getElementById('res-word').textContent = word;
+    wordBox.classList.remove('hidden');
+  } else {
+    wordBox.classList.add('hidden');
+  }
+  const timeBox = document.getElementById('res-time-box');
+  if (timeSec !== null) {
+    document.getElementById('res-time').textContent = `${timeSec}s`;
+    timeBox.classList.remove('hidden');
+  } else {
+    timeBox.classList.add('hidden');
+  }
+  screen.classList.remove('hidden');
 }
 
 function escapeHtml(str) {

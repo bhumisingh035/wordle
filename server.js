@@ -401,6 +401,7 @@ const server = http.createServer(async (req, res) => {
         solved: isWin,
         attempts: nextAttempts,
         score: nextScore,
+        timeSec: isWin ? ((now - player.startedAt) / 1000).toFixed(2) : null,
         gameOver: isWin || nextAttempts >= 6,
         secretWord: revealWord,
       });
