@@ -167,7 +167,7 @@ async function handleInput(key) {
                 const v = document.getElementById('win-cat-video');
                 if (v) v.pause();
                 showToast(`🎉 Congratulations! Score: ${data.score}`, 5000);
-              }, 800);
+              }, 300);
             }, 7003);
           }
         }, 910);
