@@ -134,6 +134,17 @@ async function handleInput(key) {
           rowEl.classList.add('shake');
         }
         showToast(data.error || 'Invalid guess');
+        setTimeout(() => {
+          for (let c = 0; c < COLS; c++) {
+            grid[currentRow][c] = '';
+            const tile = document.getElementById(`tile-${currentRow}-${c}`);
+            if (tile) {
+              tile.textContent = '';
+              tile.classList.remove('filled');
+            }
+          }
+          currentCol = 0;
+        }, 350);
         return;
       }
 
@@ -338,33 +349,48 @@ if (playerId && savedName) {
 }
 
 const hintBtn = document.getElementById('hint-btn');
-const hintBox = document.getElementById('hint-box');
-if (hintBtn) {
-  hintBtn.addEventListener('click', async () => {
+const hintPopover = document.getElementById('hint-popover');
+const revealVowelBtn = document.getElementById('reveal-vowel-btn');
+const revealConsBtn = document.getElementById('reveal-cons-btn');
+let cachedHint = null;
+
+async function ensureHintLoaded() {
+  if (cachedHint) return cachedHint;
+  const res = await fetch('/api/hint', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerId }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || 'Could not get hint');
+    return null;
+  }
+  cachedHint = data.hint;
+  return cachedHint;
+}
+
+if (hintBtn && hintPopover) {
+  hintBtn.addEventListener('click', () => {
     if (gameOver || roundStatus !== 'active') {
       showToast('Game is not active!');
       return;
     }
-    try {
-      const res = await fetch('/api/hint', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || 'Could not get hint');
-        return;
-      }
-      const parts = [];
-      if (data.hint.vowel) parts.push(`Vowel: ${data.hint.vowel}`);
-      if (data.hint.consonant) parts.push(`Consonant: ${data.hint.consonant}`);
-      hintBox.textContent = `💡 ${parts.join(' • ')}`;
-      hintBox.classList.remove('hidden');
-      hintBtn.disabled = true;
-    } catch {
-      showToast('Network error');
-    }
+    hintPopover.classList.toggle('hidden');
+  });
+
+  revealVowelBtn.addEventListener('click', async () => {
+    const h = await ensureHintLoaded();
+    if (!h) return;
+    revealVowelBtn.textContent = h.vowel ? `Vowel: ${h.vowel}` : 'No Vowel';
+    revealVowelBtn.disabled = true;
+  });
+
+  revealConsBtn.addEventListener('click', async () => {
+    const h = await ensureHintLoaded();
+    if (!h) return;
+    revealConsBtn.textContent = h.consonant ? `Consonant: ${h.consonant}` : 'No Consonant';
+    revealConsBtn.disabled = true;
   });
 }
 

@@ -10,10 +10,9 @@
   <div class="bg-grid"></div>
   <canvas id="matrix-bg" style="position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:101; opacity:0.28;"></canvas>
 
-  <header class="topbar" style="justify-content:center; position:relative;">
-    <span style="position:absolute; left:40px; font-family:'Trebuchet MS', sans-serif; font-weight:800; letter-spacing:2px; font-size:1.1rem; color:#f8fafc;">WORDLE</span>
-    <span style="font-family:'Times New Roman', Times, serif; font-weight:800; letter-spacing:2px; font-size:1.15rem; background:linear-gradient(90deg, #ffffff, #a855f7); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">NEXUS: ZERO HOUR</span>
-    <span id="game-timer" style="position:absolute; right:40px; font-family:monospace; font-size:1rem; font-weight:700; color:var(--neon);"></span>
+  <header class="topbar" style="justify-content:space-between;">
+    <span style="font-family:'Times New Roman', Times, serif; font-weight:800; letter-spacing:1.5px; font-size:1.05rem; background:linear-gradient(90deg, #ffffff, #a855f7); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">WORDLE : ZERO HOUR</span>
+    <span id="game-timer" style="font-family:monospace; font-size:0.95rem; font-weight:700; color:var(--neon);"></span>
   </header>
 
   <!-- Join Modal -->
@@ -34,6 +33,7 @@
           <li><span class="tag green">Green</span> Right letter, right spot.</li>
           <li><span class="tag yellow">Yellow</span> Right letter, wrong spot.</li>
           <li><span class="tag gray">Gray</span> Letter not in word.</li>
+          <li><strong>💡 Hint:</strong> Reveals 1 Vowel &amp; 1 Consonant (-50 pts).</li>
           <li style="font-family:'Adobe Caslon Pro', 'Big Caslon', 'Caslon', Georgia, serif; font-weight:400; font-size:1rem;">Faster solve + fewer tries = Top rank!</li>
         </ul>
         <button type="button" id="accept-rules-btn" class="btn-primary">I Accept & Join Arena →</button>
@@ -47,14 +47,25 @@
     <section class="game-panel">
       <div id="toast" class="toast hidden"></div>
       <div id="waiting-banner" class="toast hidden" style="position:static; transform:none; background:rgba(168, 85, 247, 0.2); color:#f8fafc; border:1px solid var(--neon);">⏳ Waiting for Admin to start the game...</div>
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center;">
-        <button type="button" id="hint-btn" class="hint-btn">💡 Use Hint (-50 pts)</button>
-        <span id="hint-box" class="hint-box hidden"></span>
-      </div>
       <div id="board" class="board"></div>
       <div id="keyboard" class="keyboard"></div>
     </section>
   </main>
+
+  <!-- Floating Right-Side Hint Bulb + Popover -->
+  <div id="hint-widget" style="position:fixed; right:18px; top:82px; z-index:90; display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+    <button type="button" id="hint-btn" title="Hint (-50 pts)" style="width:44px; height:44px; border-radius:50%; border:1px solid rgba(192, 132, 252, 0.55); background:rgba(14, 8, 28, 0.85); color:#fde047; cursor:pointer; display:flex; align-items:center; justify-content:center; box-shadow:0 0 16px rgba(192, 132, 252, 0.3);">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18h6"></path>
+        <path d="M10 22h4"></path>
+        <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+      </svg>
+    </button>
+    <div id="hint-popover" class="hidden" style="background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; min-width:190px; box-shadow:0 12px 30px rgba(0,0,0,0.6);">
+      <button type="button" id="reveal-vowel-btn" class="hint-btn" style="width:100%;">Click to Reveal Vowel</button>
+      <button type="button" id="reveal-cons-btn" class="hint-btn" style="width:100%;">Click to Reveal Consonant</button>
+    </div>
+  </div>
 
   <!-- Win Cat Video Overlay (Transparent, Same Screen) -->
   <div id="win-modal" class="modal-overlay hidden" style="background:transparent; pointer-events:none; z-index:150; flex-direction:column; gap:8px;">

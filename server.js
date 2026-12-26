@@ -303,6 +303,10 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      if (round.locked) {
+        return sendJson(res, 403, { error: 'Lobby is locked by Admin!' });
+      }
+
       const newId = crypto.randomUUID();
       const randomWord = HACKATHON_WORDS[Math.floor(Math.random() * HACKATHON_WORDS.length)];
       const now = Date.now();
@@ -431,6 +435,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         roundId: round.roundId,
         status: round.status,
+        locked: Boolean(round.locked),
         roundEndsAt: round.roundEndsAt,
         mode,
         totalPlayers,
@@ -509,6 +514,17 @@ const server = http.createServer(async (req, res) => {
           { $set: { status: 'ended', roundEndsAt: null } }
         );
         return sendJson(res, 200, { ok: true, status: 'ended' });
+      }
+
+      if (action === 'lock_lobby' || action === 'unlock_lobby' || action === 'toggle_lock') {
+        const nextLocked = action === 'lock_lobby' ? true : action === 'unlock_lobby' ? false : !Boolean(round.locked);
+        await roundsCollection.updateOne({ _id: 'current' }, { $set: { locked: nextLocked } });
+        return sendJson(res, 200, { ok: true, locked: nextLocked, status: round.status });
+      }
+
+      if (action === 'delete_old_rounds') {
+        const result = await scoresCollection.deleteMany({ roundId: { $lt: round.roundId } });
+        return sendJson(res, 200, { ok: true, deletedCount: result.deletedCount, status: round.status });
       }
 
       return sendJson(res, 400, { error: 'Unknown action' });
