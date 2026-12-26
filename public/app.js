@@ -286,7 +286,10 @@ async function fetchLeaderboard() {
       fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
         .then((r) => r.json())
         .then((d) => {
-          if (d.secretWord) showToast(`⏰ Time's up! Word was ${d.secretWord}`, 6000);
+          if (d.secretWord) {
+            waitingBanner.textContent = `⏰ Time's up! Word was: ${d.secretWord}`;
+            waitingBanner.classList.remove('hidden');
+          }
         })
         .catch(() => {});
     }
@@ -993,7 +996,7 @@ function updateGameTimer() {
   const s = String(diff % 60).padStart(2, '0');
   gameTimerEl.textContent = `⏱ ${m}:${s}`;
   if (diff === 0 && !gameOver) {
-    fetchLeaderboard();
+    setTimeout(fetchLeaderboard, 1200);
   }
 }
 if (roundEndsAt && roundEndsAt > Date.now()) {
