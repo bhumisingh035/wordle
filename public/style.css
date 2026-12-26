@@ -16,10 +16,12 @@ body {
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .bg-grid {
@@ -189,23 +191,69 @@ body {
 }
 
 .tile {
-  width: 58px;
-  height: 58px;
+  width: min(58px, 14.5vw);
+  height: min(58px, 14.5vw);
   border: 2px solid var(--border);
-  background: rgba(15, 23, 42, 0.7);
-  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.6rem;
+  font-size: clamp(1.25rem, 4.5vw, 1.65rem);
   font-weight: 800;
   text-transform: uppercase;
-  transition: transform 0.15s ease, background 0.25s ease, border-color 0.25s ease;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease, background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
-.tile.filled { border-color: var(--neon); transform: scale(1.04); }
-.tile.correct { background: var(--green); border-color: var(--green); color: #fff; }
-.tile.present { background: var(--yellow); border-color: var(--yellow); color: #fff; }
+.tile.filled { border-color: var(--neon); animation: popTile 0.12s ease; box-shadow: 0 0 12px rgba(192, 132, 252, 0.25); }
+.tile.flip { animation: flipTile 0.45s ease forwards; }
+.row.shake { animation: shakeRow 0.35s ease; }
+
+@keyframes popTile {
+  0% { transform: scale(0.88); }
+  50% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@keyframes flipTile {
+  0% { transform: rotateX(0deg); }
+  50% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0deg); }
+}
+
+@keyframes shakeRow {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.hint-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.2s;
+}
+.hint-btn:hover { box-shadow: 0 0 14px rgba(245, 158, 11, 0.35); }
+.hint-btn:active { transform: scale(0.95); }
+.hint-btn:disabled { opacity: 0.5; cursor: default; }
+
+.hint-box {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.tile.correct { background: var(--green); border-color: var(--green); color: #fff; box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
+.tile.present { background: var(--yellow); border-color: var(--yellow); color: #fff; box-shadow: 0 0 14px rgba(245, 158, 11, 0.35); }
 .tile.absent { background: var(--absent); border-color: var(--absent); color: #cbd5e1; }
 
 .keyboard {
@@ -224,11 +272,11 @@ body {
 
 .key {
   flex: 1;
-  height: 46px;
+  height: 48px;
   border: 1px solid var(--border);
   background: var(--panel);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 8px;
   font-weight: 700;
   font-size: 0.85rem;
   cursor: pointer;
@@ -236,9 +284,22 @@ body {
   align-items: center;
   justify-content: center;
   user-select: none;
-  transition: background 0.2s;
+  touch-action: manipulation;
+  transition: background 0.15s, transform 0.08s;
 }
+.key:active { transform: scale(0.93); }
 .key:hover { border-color: var(--neon); }
+
+@media (max-width: 600px) {
+  .topbar { padding: 12px 14px; }
+  .topbar span:first-child { left: 14px !important; font-size: 0.88rem !important; }
+  .topbar span:last-child { right: 14px !important; font-size: 0.85rem !important; }
+  .arena { padding: 12px 8px; gap: 12px; }
+  .game-panel { gap: 14px; }
+  .board, .row { gap: 5px; }
+  .kb-row { gap: 4px; }
+  .key { height: 46px; font-size: 0.8rem; border-radius: 6px; }
+}
 .key.wide { flex: 1.5; font-size: 0.78rem; }
 .key.correct { background: var(--green); border-color: var(--green); }
 .key.present { background: var(--yellow); border-color: var(--yellow); }

@@ -47,6 +47,10 @@
     <section class="game-panel">
       <div id="toast" class="toast hidden"></div>
       <div id="waiting-banner" class="toast hidden" style="position:static; transform:none; background:rgba(168, 85, 247, 0.2); color:#f8fafc; border:1px solid var(--neon);">⏳ Waiting for Admin to start the game...</div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:center;">
+        <button type="button" id="hint-btn" class="hint-btn">💡 Use Hint (-50 pts)</button>
+        <span id="hint-box" class="hint-box hidden"></span>
+      </div>
       <div id="board" class="board"></div>
       <div id="keyboard" class="keyboard"></div>
     </section>

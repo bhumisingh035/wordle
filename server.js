@@ -369,8 +369,8 @@ const server = http.createServer(async (req, res) => {
       const isWin = cleanGuess === player.assignedWord;
       const now = Date.now();
       const nextScore = isWin
-        ? computeScore(true, nextAttempts, now - player.startedAt)
-        : computeScore(false, nextAttempts, 0, evaluation);
+        ? Math.max(0, computeScore(true, nextAttempts, now - player.startedAt) - (player.hintUsed ? 50 : 0))
+        : Math.max(0, computeScore(false, nextAttempts, 0, evaluation) - (player.hintUsed ? 50 : 0));
 
       await scoresCollection.updateOne(
         { playerId },
@@ -395,6 +395,30 @@ const server = http.createServer(async (req, res) => {
         gameOver: isWin || nextAttempts >= 6,
         secretWord: revealWord,
       });
+    }
+
+    if (pathname === '/api/hint' && req.method === 'POST') {
+      const round = await getCurrentRound();
+      if (round.status !== 'active') {
+        return sendJson(res, 400, { error: 'Round is not active right now' });
+      }
+      const { playerId } = await parseBody(req);
+      const player = await scoresCollection.findOne({ playerId });
+      if (!player) {
+        return sendJson(res, 404, { error: 'Team not found' });
+      }
+      if (player.hintUsed && player.hint) {
+        return sendJson(res, 200, { hint: player.hint, alreadyUsed: true });
+      }
+      const letters = player.assignedWord.split('');
+      const vowels = letters.filter((c) => 'AEIOU'.includes(c));
+      const consonants = letters.filter((c) => !'AEIOU'.includes(c));
+      const v = vowels.length ? vowels[Math.floor(Math.random() * vowels.length)] : null;
+      const c = consonants.length ? consonants[Math.floor(Math.random() * consonants.length)] : null;
+      const hint = { vowel: v, consonant: c };
+
+      await scoresCollection.updateOne({ playerId }, { $set: { hintUsed: true, hint } });
+      return sendJson(res, 200, { hint, alreadyUsed: false });
     }
 
     if (pathname === '/api/leaderboard' && req.method === 'GET') {

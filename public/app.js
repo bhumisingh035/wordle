@@ -78,13 +78,20 @@ function updateKeyColor(letter, state) {
   }
 }
 
-function applyRowEvaluation(rowIdx, guess, evaluation) {
+function applyRowEvaluation(rowIdx, guess, evaluation, animate = false) {
   for (let c = 0; c < COLS; c++) {
     const tile = document.getElementById(`tile-${rowIdx}-${c}`);
     tile.textContent = guess[c];
     tile.classList.remove('filled');
-    tile.classList.add(evaluation[c]);
-    updateKeyColor(guess[c], evaluation[c]);
+    if (animate) {
+      setTimeout(() => {
+        tile.classList.add('flip', evaluation[c]);
+        updateKeyColor(guess[c], evaluation[c]);
+      }, c * 90);
+    } else {
+      tile.classList.add(evaluation[c]);
+      updateKeyColor(guess[c], evaluation[c]);
+    }
   }
 }
 
@@ -120,11 +127,17 @@ async function handleInput(key) {
       });
       const data = await res.json();
       if (!res.ok) {
+        const rowEl = boardEl.children[currentRow];
+        if (rowEl) {
+          rowEl.classList.remove('shake');
+          void rowEl.offsetWidth;
+          rowEl.classList.add('shake');
+        }
         showToast(data.error || 'Invalid guess');
         return;
       }
 
-      applyRowEvaluation(currentRow, guess, data.evaluation);
+      applyRowEvaluation(currentRow, guess, data.evaluation, true);
       currentRow++;
       currentCol = 0;
 
@@ -322,6 +335,37 @@ if (playerId && savedName) {
   const matrixEl = document.getElementById('matrix-bg');
   if (matrixEl) matrixEl.classList.add('hidden');
   joinGame(savedName, savedTeam || '', playerId);
+}
+
+const hintBtn = document.getElementById('hint-btn');
+const hintBox = document.getElementById('hint-box');
+if (hintBtn) {
+  hintBtn.addEventListener('click', async () => {
+    if (gameOver || roundStatus !== 'active') {
+      showToast('Game is not active!');
+      return;
+    }
+    try {
+      const res = await fetch('/api/hint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Could not get hint');
+        return;
+      }
+      const parts = [];
+      if (data.hint.vowel) parts.push(`Vowel: ${data.hint.vowel}`);
+      if (data.hint.consonant) parts.push(`Consonant: ${data.hint.consonant}`);
+      hintBox.textContent = `💡 ${parts.join(' • ')}`;
+      hintBox.classList.remove('hidden');
+      hintBtn.disabled = true;
+    } catch {
+      showToast('Network error');
+    }
+  });
 }
 
 // Poll leaderboard every 3 seconds (lightweight for 300+ users)

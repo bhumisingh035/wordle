@@ -212,6 +212,7 @@
 
     const loginSlide = document.getElementById('login-slide');
     const controlsSlide = document.getElementById('controls-slide');
+    const leaderboardSlide = document.getElementById('leaderboard-slide');
     const keyInput = document.getElementById('admin-key');
     const loginMsg = document.getElementById('login-msg');
     const adminMsg = document.getElementById('admin-msg');
@@ -222,6 +223,7 @@
       loginSlide.classList.add('hidden');
       if (savedSlide === 'leaderboard') {
         leaderboardSlide.classList.remove('hidden');
+        setTimeout(() => refreshLeaderboard(), 0);
       } else {
         controlsSlide.classList.remove('hidden');
       }
@@ -309,8 +311,6 @@
 
     fetch('/api/leaderboard').then(r => r.json()).then(d => { if (d.status) syncButtonStates(d.status); }).catch(() => {});
 
-    const leaderboardSlide = document.getElementById('leaderboard-slide');
-
     document.getElementById('view-lb-btn').onclick = () => {
       controlsSlide.classList.add('hidden');
       leaderboardSlide.classList.remove('hidden');
@@ -349,7 +349,7 @@
             <td>${p.name}</td>
             <td>${p.attempts}/6</td>
             <td>${p.timeSec !== null ? p.timeSec + 's' : '—'}</td>
-            <td><strong>${p.solved ? p.score : '—'}</strong></td>
+            <td><strong>${p.score}</strong></td>
           </tr>
         `).join('');
       } catch {}
