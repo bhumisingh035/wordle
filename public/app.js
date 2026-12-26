@@ -320,7 +320,7 @@ async function fetchLeaderboard() {
     } else if (roundStatus === 'active') {
       waitingBanner.classList.add('hidden');
     }
-    if (roundStatus === 'ended' && playerId && !revealShown && !localStorage.getItem('hackle_solved')) {
+    if (roundStatus === 'ended' && playerId && !revealShown && !gameOver) {
       revealShown = true;
       gameOver = true;
       fetch('/api/reveal?playerId=' + encodeURIComponent(playerId))
