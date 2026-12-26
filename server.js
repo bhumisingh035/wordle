@@ -103,7 +103,12 @@ const COMMON_ENGLISH_WORDS = [
 const VALID_WORDS = new Set([...HACKATHON_WORDS, ...COMMON_ENGLISH_WORDS]);
 
 async function getCurrentRound() {
-  return roundsCollection.findOne({ _id: 'current' });
+  let round = await roundsCollection.findOne({ _id: 'current' });
+  if (!round) {
+    round = { _id: 'current', roundId: 1, status: 'waiting', locked: false, startedAt: null, roundEndsAt: null };
+    await roundsCollection.insertOne(round);
+  }
+  return round;
 }
 
 async function getLeaderboard(roundId, mode = 'round') {
@@ -452,13 +457,27 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (pathname === '/api/admin/rounds' && req.method === 'GET') {
+      const adminKey = req.headers['x-admin-key'];
+      if (adminKey !== ADMIN_KEY) {
+        return sendJson(res, 403, { error: 'Invalid admin key' });
+      }
+      const rounds = await scoresCollection
+        .aggregate([
+          { $group: { _id: '$roundId', count: { $sum: 1 } } },
+          { $sort: { _id: 1 } },
+        ])
+        .toArray();
+      return sendJson(res, 200, { rounds: rounds.map((r) => ({ roundId: r._id, count: r.count })) });
+    }
+
     if (pathname === '/api/admin/round' && req.method === 'POST') {
       const adminKey = req.headers['x-admin-key'];
       if (adminKey !== ADMIN_KEY) {
         return sendJson(res, 403, { error: 'Invalid admin key' });
       }
 
-      const { action, durationMinutes } = await parseBody(req);
+      const { action, durationMinutes, roundIds } = await parseBody(req);
       const round = await getCurrentRound();
 
       if (action === 'new_round') {
@@ -522,8 +541,24 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, locked: nextLocked, status: round.status });
       }
 
-      if (action === 'delete_old_rounds') {
-        const result = await scoresCollection.deleteMany({ roundId: { $lt: round.roundId } });
+      if (action === 'delete_rounds') {
+        const raw = Array.isArray(roundIds) ? roundIds : [];
+        if (!raw.length) return sendJson(res, 400, { error: 'No rounds selected' });
+        const hasNull = raw.some((v) => v === null || v === 'null' || Number.isNaN(Number(v)));
+        const numIds = raw.map(Number).filter(Number.isFinite);
+        const query = hasNull && numIds.length
+          ? { $or: [{ roundId: { $in: numIds } }, { roundId: null }, { roundId: { $exists: false } }] }
+          : hasNull
+            ? { $or: [{ roundId: null }, { roundId: { $exists: false } }] }
+            : { roundId: { $in: numIds } };
+        const result = await scoresCollection.deleteMany(query);
+        const remaining = await scoresCollection.countDocuments();
+        if (remaining === 0) {
+          await roundsCollection.updateOne(
+            { _id: 'current' },
+            { $set: { roundId: 0, status: 'waiting', locked: false, startedAt: null, roundEndsAt: null } }
+          );
+        }
         return sendJson(res, 200, { ok: true, deletedCount: result.deletedCount, status: round.status });
       }
 
