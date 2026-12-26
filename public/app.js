@@ -279,8 +279,9 @@ async function fetchLeaderboard() {
     if (roundEndsAt) localStorage.setItem('hackle_round_ends_at', String(roundEndsAt));
     else localStorage.removeItem('hackle_round_ends_at');
     if (roundStatus === 'waiting' && joinScreen.classList.contains('hidden')) {
+      waitingBanner.textContent = '⏳ Waiting for Admin to start the game...';
       waitingBanner.classList.remove('hidden');
-    } else {
+    } else if (roundStatus === 'active') {
       waitingBanner.classList.add('hidden');
     }
     if (roundStatus === 'ended' && playerId && !revealShown && !localStorage.getItem('hackle_solved')) {
