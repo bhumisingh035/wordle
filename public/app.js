@@ -278,6 +278,7 @@ async function fetchLeaderboard() {
       localStorage.removeItem('hackle_name');
       localStorage.removeItem('hackle_team');
       localStorage.removeItem('hackle_round_id');
+      localStorage.removeItem('hackle_solved');
       location.reload();
       return;
     }
