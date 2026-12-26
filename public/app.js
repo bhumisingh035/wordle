@@ -422,7 +422,7 @@ function showResultScreen({ title, word = null, score = 0, timeSec = null }) {
 }
 
 const savedResultOnLoad = localStorage.getItem('hackle_result');
-if (savedResultOnLoad && playerId) {
+if (savedResultOnLoad) {
   try { showResultScreen(JSON.parse(savedResultOnLoad)); } catch {}
 }
 
