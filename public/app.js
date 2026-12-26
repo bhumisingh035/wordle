@@ -273,6 +273,8 @@ async function fetchLeaderboard() {
     if (playersCountEl) playersCountEl.textContent = data.totalPlayers;
     roundStatus = data.status;
     roundEndsAt = data.roundEndsAt || null;
+    if (roundEndsAt) localStorage.setItem('hackle_round_ends_at', String(roundEndsAt));
+    else localStorage.removeItem('hackle_round_ends_at');
     if (roundStatus === 'waiting' && joinScreen.classList.contains('hidden')) {
       waitingBanner.classList.remove('hidden');
     } else {
@@ -968,9 +970,9 @@ if (hintBtn && hintPopover) {
 // Poll leaderboard every 3 seconds (lightweight for 300+ users)
 setInterval(fetchLeaderboard, 3000);
 
-let roundEndsAt = null;
+let roundEndsAt = Number(localStorage.getItem('hackle_round_ends_at')) || null;
 const gameTimerEl = document.getElementById('game-timer');
-setInterval(() => {
+function updateGameTimer() {
   if (!gameTimerEl || gameOver) return;
   if (roundStatus !== 'active' || !roundEndsAt) {
     gameTimerEl.textContent = roundStatus === 'ended' ? 'ENDED' : '';
@@ -980,7 +982,12 @@ setInterval(() => {
   const m = String(Math.floor(diff / 60)).padStart(2, '0');
   const s = String(diff % 60).padStart(2, '0');
   gameTimerEl.textContent = `⏱ ${m}:${s}`;
-}, 1000);
+}
+if (roundEndsAt && roundEndsAt > Date.now()) {
+  roundStatus = 'active';
+  updateGameTimer();
+}
+setInterval(updateGameTimer, 1000);
 
 // Matrix falling letters background
 (() => {
