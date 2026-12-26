@@ -154,16 +154,22 @@ async function handleInput(key) {
 
       if (data.solved) {
         gameOver = true;
-        const winModal = document.getElementById('win-modal');
-        if (winModal) {
-          winModal.classList.remove('hidden');
-          startCatChromaKey();
-          setTimeout(() => {
-            winModal.classList.add('hidden');
-            const v = document.getElementById('win-cat-video');
-            if (v) v.pause();
-          }, 7000);
-        }
+        setTimeout(() => {
+          const winModal = document.getElementById('win-modal');
+          if (winModal) {
+            winModal.style.opacity = '1';
+            winModal.classList.remove('hidden');
+            startCatChromaKey();
+            setTimeout(() => {
+              winModal.style.opacity = '0';
+              setTimeout(() => {
+                winModal.classList.add('hidden');
+                const v = document.getElementById('win-cat-video');
+                if (v) v.pause();
+              }, 800);
+            }, 7003);
+          }
+        }, 910);
         fetchLeaderboard();
       } else if (data.gameOver) {
         gameOver = true;
@@ -303,7 +309,7 @@ function startCatChromaKey() {
   if (!video || !canvas) return;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   video.currentTime = 0;
-  video.play().catch(() => {});
+  video.play().catch(() => { });
 
   function renderFrame() {
     if (document.getElementById('win-modal').classList.contains('hidden')) return;
@@ -393,6 +399,155 @@ if (hintBtn && hintPopover) {
     revealConsBtn.disabled = true;
   });
 }
+
+// Gentle falling snow + auto-building & melting snowman
+(() => {
+  const canvas = document.getElementById('snow-bg');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0;
+  const flakes = Array.from({ length: 45 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 1.2 + Math.random() * 2.2,
+    s: 0.0008 + Math.random() * 0.0015,
+    d: (Math.random() - 0.5) * 0.0005,
+  }));
+
+  function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const cycleMs = 14000;
+  let start = Date.now();
+  const burst = [];
+
+  document.addEventListener('click', (e) => {
+    const sx = Math.max(60, w * 0.08);
+    const sy = h - 22;
+    const clientYInCanvas = e.clientY - (window.innerHeight - h);
+    if (Math.hypot(e.clientX - sx, clientYInCanvas - (sy - 36)) < 48) {
+      for (let i = 0; i < 32; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.5 + Math.random() * 3.5;
+        burst.push({
+          x: sx,
+          y: sy - 36,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.5,
+          r: 2 + Math.random() * 3,
+          life: 1,
+        });
+      }
+      start = Date.now();
+    }
+  });
+
+  function drawSnowman(t) {
+    // t in [0, 1]: 0..0.35 build, 0.35..0.75 stay, 0.75..0.95 fade/melt, 0.95..1 hidden
+    if (t > 0.95) return;
+    const alpha = t < 0.75 ? 0.85 : Math.max(0, 0.85 * (1 - (t - 0.75) / 0.2));
+    const sx = Math.max(60, w * 0.08);
+    const sy = h - 22;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#f8fafc';
+
+    // Base snowball
+    if (t > 0.05) {
+      const p = Math.min(1, (t - 0.05) / 0.1);
+      ctx.beginPath();
+      ctx.arc(sx, sy - 18 * p, 18 * p, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Middle snowball
+    if (t > 0.15) {
+      const p = Math.min(1, (t - 0.15) / 0.1);
+      ctx.beginPath();
+      ctx.arc(sx, sy - 46 * p, 13 * p, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Head + face
+    if (t > 0.25) {
+      const p = Math.min(1, (t - 0.25) / 0.1);
+      const hy = sy - 66 * p;
+      ctx.beginPath();
+      ctx.arc(sx, hy, 9.5 * p, 0, Math.PI * 2);
+      ctx.fill();
+      if (p > 0.85) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(sx - 3, hy - 2, 1.3, 0, Math.PI * 2);
+        ctx.arc(sx + 3, hy - 2, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+        // Carrot nose
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(sx, hy);
+        ctx.lineTo(sx + 7, hy + 1.5);
+        ctx.lineTo(sx, hy + 3);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSnowGround() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 24) {
+      const y = h - 10 - Math.sin(x * 0.012) * 4 - Math.cos(x * 0.025) * 2.5;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    drawSnowGround();
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+    for (const f of flakes) {
+      f.y += f.s;
+      f.x += f.d;
+      if (f.y > 1) { f.y = -0.02; f.x = Math.random(); }
+      if (f.x > 1) f.x = 0;
+      if (f.x < 0) f.x = 1;
+      ctx.beginPath();
+      ctx.arc(f.x * w, f.y * h, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const t = ((Date.now() - start) % cycleMs) / cycleMs;
+    drawSnowman(t);
+    for (let i = burst.length - 1; i >= 0; i--) {
+      const p = burst[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.12;
+      p.life -= 0.025;
+      if (p.life <= 0) {
+        burst.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = p.life;
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
 
 // Poll leaderboard every 3 seconds (lightweight for 300+ users)
 setInterval(fetchLeaderboard, 3000);
