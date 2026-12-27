@@ -385,7 +385,10 @@ const server = http.createServer(async (req, res) => {
       const { name, playerId, turnstileToken } = await parseBody(req);
       const cleanName = String(name || '').trim().slice(0, 24);
       if (!cleanName) {
-        return sendJson(res, 400, { error: 'Team name is required' });
+        return sendJson(res, 400, { error: 'Name is required' });
+      }
+      if (!/^[A-Za-z ]+$/.test(cleanName)) {
+        return sendJson(res, 400, { error: 'Only alphabets allowed in name' });
       }
       if (!playerId && TURNSTILE_SECRET_KEY) {
         const ok = await verifyTurnstile(turnstileToken, clientIp);
