@@ -311,6 +311,14 @@ joinForm.addEventListener('submit', (e) => {
   rulesStep.classList.remove('hidden');
 });
 
+const backToTeamBtn = document.getElementById('back-to-team-btn');
+if (backToTeamBtn) {
+  backToTeamBtn.addEventListener('click', () => {
+    rulesStep.classList.add('hidden');
+    joinForm.classList.remove('hidden');
+  });
+}
+
 acceptRulesBtn.addEventListener('click', () => {
   if (pendingTeamName) joinGame(pendingTeamName, '');
 });
