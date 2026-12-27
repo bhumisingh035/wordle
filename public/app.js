@@ -99,7 +99,18 @@ function applyRowEvaluation(rowIdx, guess, evaluation, animate = false) {
 async function handleInput(key) {
   if (gameOver || !joinScreen.classList.contains('hidden')) return;
   if (roundStatus !== 'active') {
-    showToast('⏳ Waiting for Admin to start the game!');
+    if (waitingBanner && !waitingBanner.classList.contains('hidden')) {
+      waitingBanner.animate(
+        [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.05)' },
+          { transform: 'scale(1)' },
+        ],
+        { duration: 220, easing: 'ease-out' }
+      );
+    } else {
+      showToast('⏳ Waiting for Admin to start the game!');
+    }
     return;
   }
 
@@ -545,15 +556,35 @@ if (hintBtn && hintPopover) {
   }));
 
   function resize() {
-    const nw = window.innerWidth;
-    const nh = window.innerHeight;
-    if (nw !== w || nh !== h) {
+    const rect = canvas.getBoundingClientRect();
+    const nw = Math.round(rect.width || window.innerWidth);
+    const nh = Math.round(rect.height || window.visualViewport?.height || window.innerHeight);
+    if (nw > 0 && nh > 0 && (nw !== w || nh !== h)) {
       w = canvas.width = nw;
       h = canvas.height = nh;
     }
   }
   resize();
   window.addEventListener('resize', resize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', resize);
+  }
+
+  // Safe rounded-rect helper for older iOS Safari (< 16) that lacks ctx.roundRect
+  function roundRectPath(x, y, rw, rh, r) {
+    const rr = Math.min(r, rw / 2, rh / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + rw - rr, y);
+    ctx.quadraticCurveTo(x + rw, y, x + rw, y + rr);
+    ctx.lineTo(x + rw, y + rh - rr);
+    ctx.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh);
+    ctx.lineTo(x + rr, y + rh);
+    ctx.quadraticCurveTo(x, y + rh, x, y + rh - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
 
   const cycleMs = 17000;
   let start = Date.now();
@@ -631,12 +662,13 @@ if (hintBtn && hintPopover) {
     }
 
     const freeSpace = kbVisible ? Math.max(0, h - kbBottom) : h * 0.35;
-    const maxSnowDepth = kbVisible ? Math.max(4, Math.min(34, freeSpace * 0.24)) : 34;
+    const maxSnowDepth = kbVisible ? Math.max(6, Math.min(30, freeSpace * 0.24)) : 34;
     const isPhone = w <= 640;
     const baseMaxScale = isPhone ? 0.72 : 1.0;
-    const heightScale = kbVisible ? Math.max(0, (freeSpace - maxSnowDepth - 8) / 114) : 1.0;
-    const scale = Math.min(baseMaxScale, heightScale);
-    const hideSnowman = kbVisible && freeSpace < 54;
+    // Allow snowman to render nicely even on shorter iOS Safari viewports
+    const heightScale = kbVisible ? Math.max(0, (freeSpace - maxSnowDepth - 2) / 96) : 1.0;
+    const scale = Math.min(baseMaxScale, Math.max(0.32, heightScale));
+    const hideSnowman = kbVisible && freeSpace < 30;
     return { sideMode: false, kbBottom, kbLeft, kbRight, freeSpace, maxSnowDepth, scale, hideSnowman };
   }
 
@@ -730,8 +762,7 @@ if (hintBtn && hintPopover) {
 
     // White fluffy brim
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(-15, -4, 30, 8, 4);
+    roundRectPath(-15, -4, 30, 8, 4);
     ctx.fill();
 
     // White pom-pom at the tip
@@ -980,8 +1011,7 @@ if (hintBtn && hintPopover) {
 
       // Tiny red scarf
       ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.roundRect(sx - 10 * s, headY + headR - 3 * s, 20 * s, 4.5 * s, 2 * s);
+      roundRectPath(sx - 10 * s, headY + headR - 3 * s, 20 * s, 4.5 * s, 2 * s);
       ctx.fill();
       ctx.fillRect(sx + dir * 3 * s, headY + headR, 4 * s, 9 * s);
 
