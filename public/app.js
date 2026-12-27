@@ -302,17 +302,13 @@ let pendingTeamName = '';
 const rulesStep = document.getElementById('rules-step');
 const acceptRulesBtn = document.getElementById('accept-rules-btn');
 
-const playerTeamInput = document.getElementById('player-team');
-if (playerTeamInput) {
-  playerTeamInput.addEventListener('input', () => {
-    playerTeamInput.value = playerTeamInput.value.replace(/[^A-Za-z ]/g, '');
-  });
-}
-
 joinForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const team = document.getElementById('player-team').value.trim();
-  if (!team) return;
+  if (!team || !/^[A-Za-z ]+$/.test(team)) {
+    showToast('Enter valid name');
+    return;
+  }
   pendingTeamName = team;
   joinForm.classList.add('hidden');
   rulesStep.classList.remove('hidden');
