@@ -216,6 +216,12 @@ document.addEventListener('keydown', (e) => {
 
 async function joinGame(name, team, existingId = null) {
   try {
+    let turnstileToken;
+    try {
+      turnstileToken = window.turnstile ? window.turnstile.getResponse() : undefined;
+    } catch {
+      turnstileToken = undefined;
+    }
     const res = await fetch('/api/join', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -223,7 +229,7 @@ async function joinGame(name, team, existingId = null) {
         name,
         team,
         playerId: existingId,
-        turnstileToken: window.turnstile ? window.turnstile.getResponse() : undefined,
+        turnstileToken,
       }),
     });
     const data = await res.json();

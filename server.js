@@ -8,7 +8,11 @@ const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_KEY = process.env.ADMIN_KEY || 'hack2027';
+const ADMIN_KEY = process.env.ADMIN_KEY;
+if (!ADMIN_KEY) {
+  console.error('❌ Missing ADMIN_KEY environment variable. Set ADMIN_KEY in .env or hosting settings.');
+  process.exit(1);
+}
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017';
 const MONGO_DB = process.env.MONGO_DB || 'hackle';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
@@ -18,6 +22,12 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 // --- SECURITY: IP-based Rate Limiter & Admin Brute-Force Protection ---
 const rateBuckets = new Map(); // key -> { count, resetAt }
 const adminFailures = new Map(); // ip -> { count, lockedUntil }
+const lbCache = new Map(); // mode -> { data, expiresAt }
+const LB_CACHE_MS = 2000;
+
+function invalidateLbCache() {
+  lbCache.clear();
+}
 
 function getClientIp(req) {
   const xff = req.headers['x-forwarded-for'];
@@ -343,20 +353,20 @@ const server = http.createServer(async (req, res) => {
   const clientIp = getClientIp(req);
 
   try {
-    // --- RATE LIMITING ---
-    if (pathname === '/api/join' && !checkRateLimit(`join:${clientIp}`, 10, 60000)) {
+    // --- RATE LIMITING (Auditorium-safe per-IP caps + per-playerId bot limits below) ---
+    if (pathname === '/api/join' && !checkRateLimit(`join:${clientIp}`, 600, 60000)) {
       console.warn(`[SECURITY] 429 rate limit on /api/join from ${clientIp}`);
       return sendJson(res, 429, { error: 'Too many join requests. Please wait a minute.' });
     }
-    if ((pathname === '/api/guess' || pathname === '/api/hint') && !checkRateLimit(`play:${clientIp}`, 30, 60000)) {
+    if ((pathname === '/api/guess' || pathname === '/api/hint') && !checkRateLimit(`play:${clientIp}`, 3000, 60000)) {
       console.warn(`[SECURITY] 429 rate limit on ${pathname} from ${clientIp}`);
       return sendJson(res, 429, { error: 'Too many requests. Slow down!' });
     }
-    if (pathname.startsWith('/api/admin') && !checkRateLimit(`admin:${clientIp}`, 20, 60000)) {
+    if (pathname.startsWith('/api/admin') && !checkRateLimit(`admin:${clientIp}`, 120, 60000)) {
       console.warn(`[SECURITY] 429 rate limit on ${pathname} from ${clientIp}`);
       return sendJson(res, 429, { error: 'Too many admin requests.' });
     }
-    if (pathname === '/api/leaderboard' && !checkRateLimit(`lb:${clientIp}`, 60, 60000)) {
+    if (pathname === '/api/leaderboard' && !checkRateLimit(`lb:${clientIp}`, 10000, 60000)) {
       return sendJson(res, 429, { error: 'Too many leaderboard requests.' });
     }
     // --- API ROUTES ---
@@ -455,6 +465,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { playerId, guess } = await parseBody(req);
+      if (playerId && !checkRateLimit(`guess:player:${playerId}`, 25, 60000)) {
+        return sendJson(res, 429, { error: 'Too many guesses too quickly. Slow down!' });
+      }
       const player = await scoresCollection.findOne({ playerId });
       if (!player) {
         return sendJson(res, 404, { error: 'Team not found. Please rejoin.' });
@@ -515,6 +528,9 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Round is not active right now' });
       }
       const { playerId } = await parseBody(req);
+      if (playerId && !checkRateLimit(`hint:player:${playerId}`, 10, 60000)) {
+        return sendJson(res, 429, { error: 'Too many hint requests. Slow down!' });
+      }
       const player = await scoresCollection.findOne({ playerId });
       if (!player) {
         return sendJson(res, 404, { error: 'Team not found' });
@@ -550,16 +566,22 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
       const mode = url.searchParams.get('mode') === 'final' ? 'final' : 'round';
+      const now = Date.now();
+      const cached = lbCache.get(mode);
+      if (cached && now < cached.expiresAt) {
+        return sendJson(res, 200, cached.data);
+      }
       const round = await getCurrentRound();
-      if (round.status === 'active' && round.roundEndsAt && Date.now() >= round.roundEndsAt) {
+      if (round.status === 'active' && round.roundEndsAt && now >= round.roundEndsAt) {
         await roundsCollection.updateOne({ _id: 'current' }, { $set: { status: 'ended' } });
         round.status = 'ended';
+        invalidateLbCache();
       }
       const [totalPlayers, leaderboard] = await Promise.all([
         scoresCollection.countDocuments({ roundId: round.roundId }),
         getLeaderboard(round.roundId, mode),
       ]);
-      return sendJson(res, 200, {
+      const payload = {
         roundId: round.roundId,
         status: round.status,
         locked: Boolean(round.locked),
@@ -567,7 +589,9 @@ const server = http.createServer(async (req, res) => {
         mode,
         totalPlayers,
         leaderboard,
-      });
+      };
+      lbCache.set(mode, { data: payload, expiresAt: now + LB_CACHE_MS });
+      return sendJson(res, 200, payload);
     }
 
     // --- ADMIN ROUTES ---
@@ -720,7 +744,7 @@ initDb()
   .then(() => {
     server.listen(PORT, () => {
       console.log(`🚀 Hackathon Wordle Server running at http://localhost:${PORT}`);
-      console.log(`🔐 Admin panel: http://localhost:${PORT}/admin (Key: ${ADMIN_KEY})`);
+      console.log(`🔐 Admin panel: http://localhost:${PORT}/admin`);
     });
   })
   .catch((err) => {

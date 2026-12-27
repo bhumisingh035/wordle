@@ -377,6 +377,12 @@
       refreshLeaderboard();
     };
 
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[m]);
+    }
+
     async function refreshLeaderboard() {
       if (leaderboardSlide.classList.contains('hidden')) return;
       try {
@@ -391,7 +397,7 @@
         lbBody.innerHTML = data.leaderboard.map((p, idx) => `
           <tr>
             <td><strong>${idx + 1}</strong></td>
-            <td>${p.name}</td>
+            <td>${escapeHtml(p.name)}</td>
             <td>${p.attempts}/6</td>
             <td>${p.timeSec !== null ? p.timeSec + 's' : '—'}</td>
             <td><strong>${p.score}</strong></td>
